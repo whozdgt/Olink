@@ -162,7 +162,11 @@
   "notify": {
     "received": "Received from your phone",
     "received_body": "{{what}}, saved in Downloads/Olink",
-    "files_other": "{{count}} files"
+    "files_other": "{{count}} files",
+    "clip_tools": "Clipboard sharing isn't working",
+    "clip_tools_body": "Install wl-clipboard (Wayland) and xclip, then reconnect your phone.",
+    "clip_watch": "Olink can't see what you copy",
+    "clip_watch_body": "This desktop doesn't let apps watch the clipboard. Install xclip, then reconnect your phone."
   },
   "status": {
     "already_running": "Olink is already running; showing it."

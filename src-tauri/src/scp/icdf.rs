@@ -311,20 +311,6 @@ impl SessionState {
     }
 }
 
-/// Put text on the desktop clipboard (Wayland `wl-copy`, else X11 `xclip`).
-pub fn set_desktop_clipboard(text: &str) -> anyhow::Result<()> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("wl-copy")
-        .stdin(Stdio::piped())
-        .spawn()
-        .or_else(|_| Command::new("xclip").args(["-selection", "clipboard"]).stdin(Stdio::piped()).spawn())?;
-    child.stdin.take().ok_or_else(|| anyhow::anyhow!("no stdin"))?.write_all(text.as_bytes())?;
-    // Reap it once it exits (wl-copy forks its server off), so no zombies pile up.
-    std::thread::spawn(move || child.wait());
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

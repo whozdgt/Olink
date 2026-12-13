@@ -1,7 +1,7 @@
 //! PC → phone clipboard: the PC plays the role the phone plays for phone → PC.
 //!
-//! 1. Watch the desktop clipboard (`wl-paste`, else `xclip`), ignoring text we
-//!    just received from the phone.
+//! 1. Follow the desktop clipboard (see [`crate::clipboard`]), ignoring text
+//!    we just received from the phone.
 //! 2. Learn the phone's `app:clipboardservice` *provider* agent via CapEx.
 //! 3. Tell the phone via the CastMaterial relay (`IcdfStatus=Init`); it answers
 //!    `IcdfStatus=Ready` on `Oplus_PcConnect` (we also proceed after a timeout).
@@ -11,9 +11,12 @@
 //!    The phone (ClipBoardServiceImpl) answers data(2, Result) + close(3) and
 //!    puts `ClipData.data` (feature 0 = UTF-8 text) on its clipboard.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use super::icdf;
+use crate::clipboard::{self, Tool, Unwatchable, Watch};
 
 pub const METHOD: &str = "ClipBoardService/copyToClip";
 pub const PROFILE: &str = "app:clipboardservice";
@@ -26,86 +29,94 @@ pub fn note_clip(text: &str) {
     *LAST_CLIP.lock().unwrap_or_else(|p| p.into_inner()) = text.to_string();
 }
 
-/// Read the desktop clipboard as text (None if empty/unavailable).
-pub fn read_desktop_clipboard() -> Option<String> {
-    let out = std::process::Command::new("wl-paste")
-        .args(["-n", "-t", "text"])
-        .output()
-        .or_else(|_| std::process::Command::new("xclip").args(["-selection", "clipboard", "-o"]).output())
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let s = String::from_utf8(out.stdout).ok()?;
-    (!s.is_empty()).then_some(s)
-}
-
-/// Password managers (KeePassXC, KWallet, …) mark copied secrets with this
-/// type (KDE's convention, also honoured by clipboard managers).
-const SECRET_HINT: &str = "x-kde-passwordManagerHint";
-
-/// Whether the current clipboard content is marked as a password.
-fn clipboard_is_secret() -> bool {
-    let out = std::process::Command::new("wl-paste")
-        .arg("--list-types")
-        .output()
-        .or_else(|_| std::process::Command::new("xclip").args(["-selection", "clipboard", "-o", "-t", "TARGETS"]).output());
-    out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == SECRET_HINT))
-}
+/// How often to look at the clipboard where changes can't be watched.
+const POLL: Duration = Duration::from_millis(700);
 
 /// Watch the desktop clipboard while a phone is connected; send new text
 /// (not from the phone) on `tx`. Skipped: passwords from password managers,
 /// and everything while clipboard sharing is off in the settings.
 ///
-/// On Wayland this is event-driven: one `wl-paste --watch echo` runs `echo`
-/// on each clipboard change, so we wake only when something is copied (no
-/// polling). Elsewhere (X11) we fall back to polling. Ends, and stops the
-/// helper, when the phone disconnects (`tx` closes).
+/// Event-driven where the compositor allows it (`wl-paste --watch`, so we
+/// wake only when something is copied), else polling through xclip (GNOME,
+/// KDE Plasma 6.5+, X11). With neither, the user is told once instead of
+/// it failing silently. Ends, and stops any helper, when the phone
+/// disconnects (`tx` closes).
 pub fn spawn_watcher(tx: tokio::sync::mpsc::UnboundedSender<String>) {
     tokio::spawn(async move {
-        if let Some(cur) = tokio::task::spawn_blocking(read_desktop_clipboard).await.ok().flatten() {
-            note_clip(&cur); // don't send whatever was there before we connected
-        }
-        let watcher = tokio::process::Command::new("wl-paste")
-            .args(["--watch", "echo"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .spawn();
-        match watcher {
-            Ok(mut child) => {
-                use tokio::io::AsyncBufReadExt;
-                let Some(out) = child.stdout.take() else { return };
-                let mut changes = tokio::io::BufReader::new(out).lines();
+        let tools = tokio::task::spawn_blocking(clipboard::detect).await.unwrap_or_default();
+        match clipboard::watch(&tools).await {
+            Ok(Watch::Events { child, mut lines, tool }) => {
+                println!("  watching the clipboard ({})", tool.name());
+                note_current(&tool).await; // don't send whatever was there before we connected
                 loop {
                     tokio::select! {
-                        line = changes.next_line() => match line {
+                        line = lines.next_line() => match line {
                             Ok(Some(_)) => {
-                                if !check_clipboard(&tx).await {
+                                if !check_clipboard(&tx, &tool).await {
                                     return;
                                 }
                             }
-                            _ => return, // wl-paste ended (no data-control support?)
+                            _ => break, // wl-paste stopped (compositor restarted?)
                         },
                         _ = tx.closed() => return, // phone gone: `child` is dropped and killed
                     }
                 }
-            }
-            Err(_) => loop {
-                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-                if tx.is_closed() || !check_clipboard(&tx).await {
-                    return;
+                drop(child);
+                match tools.iter().find(|t| matches!(t, Tool::Xclip(_))) {
+                    Some(xclip) => {
+                        println!("  wl-paste --watch stopped; polling the clipboard with xclip instead");
+                        poll(&tx, xclip).await;
+                    }
+                    None => println!("  ! wl-paste --watch stopped; no longer sending what you copy"),
                 }
-            },
+            }
+            Ok(Watch::Poll(tool)) => {
+                println!("  polling the clipboard ({})", tool.name());
+                note_current(&tool).await;
+                poll(&tx, &tool).await;
+            }
+            Err(Unwatchable::NoTool) => {
+                println!("  ! no clipboard tool for this session (install wl-clipboard and xclip); not sending what you copy");
+                warn_no_tool();
+            }
+            Err(Unwatchable::NeedsXclip(why)) => {
+                println!("  ! can't watch the clipboard ({why}); install xclip to send what you copy");
+                warn_needs_xclip();
+            }
         }
     });
 }
 
+/// Check the clipboard every [`POLL`] until the phone disconnects.
+async fn poll(tx: &tokio::sync::mpsc::UnboundedSender<String>, tool: &Tool) {
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep(POLL) => {}
+            _ = tx.closed() => return,
+        }
+        if !check_clipboard(tx, tool).await {
+            return;
+        }
+    }
+}
+
+/// The clipboard's text, read off the async threads.
+async fn read_with(tool: &Tool) -> Option<String> {
+    let tool = tool.clone();
+    tokio::task::spawn_blocking(move || clipboard::read(&tool)).await.ok().flatten()
+}
+
+/// Remember what's on the clipboard now, without sending it.
+async fn note_current(tool: &Tool) {
+    if let Some(cur) = read_with(tool).await {
+        note_clip(&cur);
+    }
+}
+
 /// Read the clipboard and send it if it's new and may go to the phone.
 /// Returns false once the phone connection is gone.
-async fn check_clipboard(tx: &tokio::sync::mpsc::UnboundedSender<String>) -> bool {
-    let Some(cur) = tokio::task::spawn_blocking(read_desktop_clipboard).await.ok().flatten() else { return true };
+async fn check_clipboard(tx: &tokio::sync::mpsc::UnboundedSender<String>, tool: &Tool) -> bool {
+    let Some(cur) = read_with(tool).await else { return true };
     let changed = {
         let mut last = LAST_CLIP.lock().unwrap_or_else(|p| p.into_inner());
         if *last != cur {
@@ -120,11 +131,34 @@ async fn check_clipboard(tx: &tokio::sync::mpsc::UnboundedSender<String>) -> boo
     if !changed || !crate::settings::get().share_clipboard {
         return true;
     }
-    if tokio::task::spawn_blocking(clipboard_is_secret).await.unwrap_or(true) {
+    let t = tool.clone();
+    if tokio::task::spawn_blocking(move || clipboard::is_secret(&t)).await.unwrap_or(true) {
         println!("  (clipboard holds a password-manager secret; not sent to the phone)");
         return true;
     }
     tx.send(cur).is_ok()
+}
+
+static WARNED_NO_TOOL: AtomicBool = AtomicBool::new(false);
+static WARNED_NEEDS_XCLIP: AtomicBool = AtomicBool::new(false);
+
+/// Tell the user (once per run) that no clipboard tool works, so clipboard
+/// sharing doesn't just silently do nothing.
+pub fn warn_no_tool() {
+    warn_once(&WARNED_NO_TOOL, "notify.clip_tools", "notify.clip_tools_body");
+}
+
+/// Tell the user (once per run) that this desktop needs xclip for what they
+/// copy to reach the phone.
+fn warn_needs_xclip() {
+    warn_once(&WARNED_NEEDS_XCLIP, "notify.clip_watch", "notify.clip_watch_body");
+}
+
+fn warn_once(flag: &AtomicBool, summary: &str, body: &str) {
+    if !crate::settings::get().share_clipboard || flag.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    crate::util::desktop_notify(&crate::i18n::t(summary, &[]), &crate::i18n::t(body, &[]));
 }
 
 /// CapEx query for specific profiles (type 1, queryType 3, u32 0, count, "id;"...).

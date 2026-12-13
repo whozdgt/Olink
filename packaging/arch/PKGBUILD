@@ -33,7 +33,7 @@ optdepends=(
   'gst-plugin-va: hardware video decoding for the phone screen'
   'bluez: Bluetooth address in the pairing QR'
   'ufw: firewall profile "Olink" (sudo ufw allow Olink)'
-  'xclip: clipboard on X11'
+  'xclip: clipboard on X11, and sending what you copy on GNOME and KDE Plasma 6.5+'
 )
 makedepends=('cargo')
 options=('!lto' '!debug')

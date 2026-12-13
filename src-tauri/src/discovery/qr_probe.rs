@@ -719,9 +719,17 @@ async fn handle_service_frame(
                                 continue;
                             }
                             crate::scp::pcclip::note_clip(&text);
-                            match icdf::set_desktop_clipboard(&text) {
-                                Ok(()) => println!("  ★ copied to the Linux clipboard"),
-                                Err(e) => println!("  ! could not set clipboard: {e}"),
+                            let copied = tokio::task::spawn_blocking(move || {
+                                crate::clipboard::write(&crate::clipboard::detect(), &text)
+                            })
+                            .await;
+                            match copied {
+                                Ok(Ok(tool)) => println!("  ★ copied to the Linux clipboard ({tool})"),
+                                Ok(Err(e)) => {
+                                    println!("  ! could not set the clipboard: {e}");
+                                    crate::scp::pcclip::warn_no_tool();
+                                }
+                                Err(e) => println!("  ! could not set the clipboard: {e}"),
                             }
                         }
                     }

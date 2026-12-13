@@ -13,6 +13,7 @@ macro_rules! println {
 mod approval;
 mod autostart;
 mod ble;
+mod clipboard;
 mod commands;
 mod desktop;
 mod discovery;
