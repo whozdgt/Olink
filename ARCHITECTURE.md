@@ -55,8 +55,8 @@ key.
 
 | Feature | Modules | Notes |
 |---|---|---|
-| Clipboard, phone → PC | `scp::icdf` | Service session on the data channel. |
-| Clipboard, PC → phone | `scp::pcclip` | Watches `wl-paste` (or `xclip`); password-manager copies are skipped. |
+| Clipboard, phone → PC | `scp::icdf`, `clipboard` | Service session on the data channel; written with `wl-copy`, else `xclip`. |
+| Clipboard, PC → phone | `scp::pcclip`, `clipboard` | Follows `wl-paste --watch`; where the compositor can't (GNOME, KDE Plasma 6.5+, X11) polls `xclip`. Password-manager copies are skipped. |
 | Files, phone → PC | `scp::oshare`, `protocol` | The phone's OPPO Share server; mutual TLS with the cert it sends. Saved to `~/Downloads/Olink`. |
 | Files, PC → phone | `scp::pcsend`, `protocol` | Olink runs a TLS WebSocket + HTTPS server on **46890**; the phone pulls. |
 | Notifications, battery | `scp::dbr` (via `discovery::qr_probe`) | DataBus topics; Olink asks the phone to forward notifications. |
@@ -98,6 +98,7 @@ src-tauri/src/
     odmf.rs  castrx.rs  uibc.rs  phoneapps.rs   the phone screen
   protocol/                 OPPO Share message types and TLS (from the Windows SDK)
   approval.rs               "Allow this phone?"
+  clipboard.rs              the desktop clipboard: picks wl-clipboard or xclip, checks each worked
   desktop.rs  ipc.rs  instance.rs  events.rs  commands.rs   the app around it
   settings.rs  autostart.rs  util.rs
   ble/                      Bluetooth research probe (not used to connect)

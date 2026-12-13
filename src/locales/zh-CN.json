@@ -162,7 +162,11 @@
   "notify": {
     "received": "已从手机接收",
     "received_body": "{{what}}，已保存到 Downloads/Olink",
-    "files_other": "{{count}} 个文件"
+    "files_other": "{{count}} 个文件",
+    "clip_tools": "剪贴板共享无法工作",
+    "clip_tools_body": "请安装 wl-clipboard（Wayland）和 xclip，然后重新连接手机。",
+    "clip_watch": "Olink 无法获取你复制的内容",
+    "clip_watch_body": "此桌面不允许应用监视剪贴板。请安装 xclip，然后重新连接手机。"
   },
   "status": {
     "already_running": "Olink 已在运行，正在把它显示出来。"
