@@ -542,20 +542,30 @@ async fn serve_download(mut s: tokio_rustls::server::TlsStream<tokio::net::TcpSt
     s.write_all(head.as_bytes()).await?;
     emit_task(&task_id, TransferState::Sending);
     // The phone reads with ZipInputStream: every entry needs its CRC and
-    // size in the local header, so each file is read twice (CRC, then data).
+    // size in the local header. Keep small files in the existing send buffer.
     let mut buf = vec![0u8; CHUNK];
     let mut crcs = Vec::with_capacity(file.items.len());
     let mut last_emit = Instant::now();
     for item in &file.items {
         let mut f = tokio::fs::File::open(&item.path).await?;
         anyhow::ensure!(f.metadata().await?.len() == item.size, "{} changed since it was queued", item.zip_name);
-        let crc = crc_of(&mut f, item.size, &mut buf).await.map_err(|e| anyhow::anyhow!("{}: {e}", item.zip_name))?;
-        f.seek(std::io::SeekFrom::Start(0)).await?;
+        let buffered = item.size <= buf.len() as u64;
+        let crc = if buffered {
+            let bytes = &mut buf[..item.size as usize];
+            f.read_exact(bytes).await?;
+            let mut crc = flate2::Crc::new();
+            crc.update(bytes);
+            crc.sum()
+        } else {
+            let crc = crc_of(&mut f, item.size, &mut buf).await.map_err(|e| anyhow::anyhow!("{}: {e}", item.zip_name))?;
+            f.seek(std::io::SeekFrom::Start(0)).await?;
+            crc
+        };
         s.write_all(&local_header(item.zip_name.as_bytes(), &zip.extra, crc, item.size as u32)).await?;
         let mut left = item.size;
         while left > 0 {
             let want = left.min(CHUNK as u64) as usize;
-            let got = f.read(&mut buf[..want]).await?;
+            let got = if buffered { want } else { f.read(&mut buf[..want]).await? };
             anyhow::ensure!(got > 0, "{} got shorter while sending", item.zip_name);
             anyhow::ensure!(reg().tasks.contains_key(&task_id), "cancelled");
             s.write_all(&buf[..got]).await?;

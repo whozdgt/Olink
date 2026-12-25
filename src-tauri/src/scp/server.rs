@@ -250,7 +250,7 @@ pub async fn observe<S: AsyncRead + AsyncWrite + Unpin>(
 /// exchanged: the connect alone proves the Wi-Fi path works both ways.
 pub const PROBE_PORT: u16 = 10153;
 
-async fn backward_probe(ip: std::net::IpAddr) {
+pub(super) async fn backward_probe(ip: std::net::IpAddr) {
     let addr = std::net::SocketAddr::new(ip, PROBE_PORT);
     for attempt in 1..=20 {
         match timeout(Duration::from_millis(500), tokio::net::TcpStream::connect(addr)).await {

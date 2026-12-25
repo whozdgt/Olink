@@ -253,6 +253,7 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                 let dir = super::icdf::download_dir();
                 tokio::fs::create_dir_all(&dir).await?;
                 let mut ok = true;
+                let mut image_notified = false;
                 let mut saved_names: Vec<String> = vec![];
                 let mut got: u64 = 0;
                 let offered: Vec<String> = offer.files.iter().filter(|f| !f.is_folder).map(|f| f.name.clone()).collect();
@@ -290,6 +291,9 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                         Ok(saved) => {
                             for (p, n) in saved {
                                 println!("  ★ FILE saved: {} ({n} bytes)", p.display());
+                                if offer.files.len() == 1 && saved_names.is_empty() {
+                                    image_notified = crate::phone_image::received_file(&p);
+                                }
                                 got += n;
                                 saved_names.push(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
                             }
@@ -307,7 +311,7 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                     TaskName::Status,
                     json!({"taskId": offer.task_id, "type": if ok { 1 } else { 2 }}),
                 );
-                if ok && !saved_names.is_empty() && !crate::desktop::window_open() {
+                if ok && !image_notified && !saved_names.is_empty() && !crate::desktop::window_open() {
                     let what = if saved_names.len() == 1 {
                         saved_names[0].clone()
                     } else {
@@ -385,6 +389,7 @@ async fn copy_body<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite 
     let mut total = 0u64;
     if h("transfer-encoding").is_some_and(|v| v.to_ascii_lowercase().contains("chunked")) {
         let mut line = String::new();
+        let mut buf = vec![0; 128 * 1024];
         loop {
             line.clear();
             read_line_limited(r, &mut line).await?;
@@ -394,9 +399,13 @@ async fn copy_body<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite 
             }
             anyhow::ensure!(n <= MAX_CHUNK, "chunk of {n} bytes exceeds limit");
             anyhow::ensure!(total + n as u64 <= max, "response larger than {max} bytes");
-            let mut buf = vec![0u8; n];
-            r.read_exact(&mut buf).await?;
-            w.write_all(&buf).await?;
+            let mut remaining = n;
+            while remaining > 0 {
+                let take = remaining.min(buf.len());
+                r.read_exact(&mut buf[..take]).await?;
+                w.write_all(&buf[..take]).await?;
+                remaining -= take;
+            }
             total += n as u64;
             let mut crlf = [0u8; 2];
             r.read_exact(&mut crlf).await?;
@@ -427,7 +436,8 @@ async fn https_get_to_file(info: &OshareInfo, ip: &str, port: u16, path: &str, t
     let (_, headers, mut r) = https_request(info, ip, port, path).await?;
     let is_zip = headers.iter().any(|(k, v)| k == "content-type" && v.contains("zip"));
     let _ = tokio::fs::remove_file(target).await; // stale .part (or a planted symlink)
-    let mut f = tokio::fs::OpenOptions::new().write(true).create_new(true).open(target).await?;
+    let f = tokio::fs::OpenOptions::new().write(true).create_new(true).open(target).await?;
+    let mut f = tokio::io::BufWriter::with_capacity(512 * 1024, f);
     let n = copy_body(&mut r, &headers, &mut f, None).await?;
     Ok((n, is_zip))
 }
@@ -502,6 +512,18 @@ mod tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(std::fs::read(&saved[0].0).unwrap(), b"hi");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn large_chunk_spans_multiple_buffer_writes() {
+        let body = vec![0x5a; 300_001];
+        let mut raw = format!("{:x}\r\n", body.len()).into_bytes();
+        raw.extend_from_slice(&body);
+        raw.extend_from_slice(b"\r\n0\r\n\r\n");
+        let mut out = Vec::new();
+        let headers = [("transfer-encoding".into(), "chunked".into())];
+        copy_body(&mut BufReader::new(&raw[..]), &headers, &mut out, None).await.unwrap();
+        assert_eq!(body, out);
     }
 
     #[tokio::test]

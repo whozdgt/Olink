@@ -1,0 +1,16 @@
+[Unit]
+Description=Olink background phone connection
+After=graphical-session.target
+PartOf=graphical-session.target
+ConditionEnvironment=|WAYLAND_DISPLAY
+ConditionEnvironment=|DISPLAY
+ConditionPathExists=/usr/bin/olink
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/olink --hidden
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

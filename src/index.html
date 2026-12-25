@@ -34,7 +34,15 @@
 
       <!-- Not connected: pairing -->
       <section class="panel" id="pair-panel">
-        <h2 class="panel__title" data-i18n="pair.title">Connect your phone</h2>
+        <div id="saved-devices-box" class="saved-devices" hidden>
+          <div class="saved-devices__head">
+            <h2 class="panel__title" data-i18n="pair.saved_title">Saved phones</h2>
+            <p class="panel__hint" data-i18n="pair.saved_hint">On the same Wi-Fi, your main phone reconnects automatically in the background.</p>
+          </div>
+          <ul id="saved-devices" class="saved-devices__list"></ul>
+        </div>
+        <details id="pair-more" open>
+        <summary class="panel__title" data-i18n="pair.title">Connect your phone</summary>
         <div class="pair">
           <div id="qr" class="pair__qr" data-i18n-aria-label="pair.qr" aria-label="Pairing QR code">
             <span class="pair__wait" data-i18n="pair.starting">Starting…</span>
@@ -51,6 +59,7 @@
             <p class="panel__hint" id="addr"></p>
           </div>
         </div>
+        </details>
       </section>
 
       <!-- Connected -->
@@ -126,9 +135,11 @@
 
         <fieldset class="field">
           <legend class="field__label" data-i18n="settings.look">Look</legend>
-          <label class="choice"><input type="radio" name="theme" value="system" /> <span data-i18n-b="settings.theme.system"><b>Match my desktop</b> · Midnight when it's dark, Classic when it's light</span></label>
+          <label class="choice"><input type="radio" name="theme" value="system" /> <span data-i18n-b="settings.theme.system"><b>Match my desktop</b> · Adaptive Light &amp; Dark</span></label>
+          <label class="choice"><input type="radio" name="theme" value="apple_dark" /> <span data-i18n-b="settings.theme.apple_dark"><b>Dark</b> · deep black, blue accent, Liquid Glass</span></label>
+          <label class="choice"><input type="radio" name="theme" value="apple_light" /> <span data-i18n-b="settings.theme.apple_light"><b>Light</b> · grouped gray, crisp white, Liquid Glass</span></label>
           <label class="choice"><input type="radio" name="theme" value="midnight" /> <span data-i18n-b="settings.theme.midnight"><b>Midnight</b> · black and green</span></label>
-          <label class="choice"><input type="radio" name="theme" value="classic" /> <span data-i18n-b="settings.theme.classic"><b>Classic</b> · light and colourful</span></label>
+          <label class="choice"><input type="radio" name="theme" value="classic" /> <span data-i18n-b="settings.theme.classic"><b>Classic</b> · light and square</span></label>
         </fieldset>
 
         <fieldset class="field">

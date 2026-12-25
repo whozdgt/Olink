@@ -46,6 +46,12 @@ pub fn sync(enabled: bool) -> anyhow::Result<()> {
     }
     let dir = autostart_dir().ok_or_else(|| anyhow::anyhow!("no config directory"))?;
     let path = dir.join(FILE);
+    if std::env::var_os("APPIMAGE").is_none() && sync_systemd(enabled) {
+        // The systemd user unit owns login startup and restarts on failure; drop
+        // any leftover XDG desktop entry so login doesn't launch two copies.
+        let _ = std::fs::remove_file(&path);
+        return Ok(());
+    }
     if !enabled {
         match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
@@ -67,6 +73,27 @@ pub fn sync(enabled: bool) -> anyhow::Result<()> {
     std::fs::write(&tmp, entry)?;
     std::fs::rename(&tmp, &path)?;
     Ok(())
+}
+
+fn sync_systemd(enabled: bool) -> bool {
+    let user_unit = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .map(|c| c.join("systemd/user/olink.service"));
+    let installed = std::path::Path::new("/usr/lib/systemd/user/olink.service").is_file()
+        || user_unit.as_ref().is_some_and(|p| p.is_file());
+    if !installed {
+        return false;
+    }
+    let action = if enabled { "enable" } else { "disable" };
+    std::process::Command::new("systemctl")
+        .args(["--user", action, "olink.service"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 #[cfg(test)]
