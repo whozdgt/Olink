@@ -367,7 +367,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                 }
                             }
                         });
-                        let (clip_tx, mut clip_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+                        let (clip_tx, mut clip_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(2);
                         let mut clip_tx = Some(clip_tx);
                         let (fsend_tx, mut fsend_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
                         let mut fsend_tx = Some(fsend_tx);
@@ -528,9 +528,9 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                         if let Err(e) = epi::write_msg(&mut s, &epi::session_frame(epi::SERVICE_SESSION, &req)).await { println!("  ! write: {e}"); }
                                                     }
                                                 }
-                                                for (_, id, profile, _) in &agents {
+                                                for (_, id, profile, role) in &agents {
                                                     // The consumer (45929) is the one that connected to us; any other is the provider.
-                                                    if profile == crate::scp::pcclip::PROFILE && Some(*id) != out.phone_consumer {
+                                                    if profile == crate::scp::pcclip::PROFILE && role & 3 == 0 && Some(*id) != out.phone_consumer {
                                                         out.phone_provider = Some(*id);
                                                     }
                                                 }
@@ -620,6 +620,12 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                                 }
                                                             });
                                                         }
+                                                        Ok(DbEv::DirectClip) => out.direct = true,
+                                                        Ok(DbEv::ClipState(enabled)) => {
+                                                            tracing::info!("Phone clipboard enabled: {enabled}");
+                                                            out.phone_enabled = Some(enabled);
+                                                            if !enabled { out.pending = None; out.deadline = None; }
+                                                        }
                                                         Ok(DbEv::ClipReady) if out.pending.is_some() => {
                                                             println!("  ★ phone is Ready for our clipboard");
                                                             out.deadline = None;
@@ -670,6 +676,14 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                 Ok(()) => println!("  → published pcAbility on Oplus_MacConnect: {p}"),
                                                 Err(e) => println!("  ! publish pcAbility: {e:#}"),
                                             }
+                                            if crate::settings::get().share_clipboard {
+                                                for state in crate::scp::pcclip::activation() {
+                                                    let payload = crate::scp::dbr::topic_data("Oplus_MacConnect", &state, now);
+                                                    if let Err(e) = send_dbr(&mut s, c, &mut dbr_msg_id, phone_id, 82, payload).await {
+                                                        tracing::warn!("Clipboard activation failed: {e}");
+                                                    }
+                                                }
+                                            }
                                             // Makes the phone start its app-list server and send http_msg.
                                             let v = crate::scp::phoneapps::client_version_payload();
                                             let payload = crate::scp::dbr::topic_data("Oplus_MacConnect", &v, now);
@@ -691,9 +705,19 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                         } }
                                     }
                                 }
-                                Some(text) = clip_rx.recv() => {
-                                    println!("  ★ desktop clipboard changed ({} chars) → sending to phone", text.chars().count());
-                                    out.pending = Some(text);
+                                Some(clip) = clip_rx.recv() => {
+                                    if !crate::settings::get().share_clipboard || out.phone_enabled == Some(false) { continue; }
+                                    if let (true, Ok(text), Some(c)) = (out.direct, std::str::from_utf8(&clip), cipher.as_mut()) {
+                                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+                                        let message = crate::scp::pcclip::text_message(text);
+                                        let payload = crate::scp::dbr::topic_data("Oplus_MacConnect", &message, now);
+                                        if payload.len() < 60_000 && send_dbr(&mut s, c, &mut dbr_msg_id, phone_id, 82, payload).await.is_ok() {
+                                            out.pending = None;
+                                            out.deadline = None;
+                                            continue;
+                                        }
+                                    }
+                                    out.pending = Some(clip);
                                     // Give the phone up to 5 s to wake Wi-Fi and publish IcdfStatus=Ready;
                                     // 1.5 s was losing the race (~1.6-2.0 s) and sending before Ready arrived.
                                     out.deadline = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(5000));
@@ -1028,31 +1052,21 @@ async fn handle_service_frame(
                         let method = st.methods.get(&stream).cloned().unwrap_or_default();
                         if method.contains("copyToClip") || method.is_empty() {
                             let (data, feature, uris) = icdf::parse_clip_data(&msg);
-                            let text = String::from_utf8_lossy(&data).to_string();
-                            println!("  ★ CLIPBOARD from phone (feature {feature}, {uris} uris, {} chars)", text.chars().count());
-                            if !crate::settings::get().share_clipboard {
-                                println!("     clipboard sharing is off; not copied");
-                                continue;
-                            }
-                            crate::scp::pcclip::note_clip(&text);
-                            let copied = tokio::task::spawn_blocking(move || {
-                                crate::clipboard::write(&crate::clipboard::detect(), &text)
-                            })
-                            .await;
-                            match copied {
-                                Ok(Ok(tool)) => println!("  ★ copied to the Linux clipboard ({tool})"),
-                                Ok(Err(e)) => {
-                                    println!("  ! could not set the clipboard: {e}");
-                                    crate::scp::pcclip::warn_no_tool();
+                            tracing::debug!("Phone clipboard: feature {feature}, {uris} URIs, {} bytes", data.len());
+                            if crate::clipboard::image_type(&data).is_some() {
+                                crate::phone_image::receive(data, false);
+                            } else if feature == 0 && uris == 0 {
+                                if let Ok(text) = String::from_utf8(data) {
+                                    crate::scp::pcclip::receive_text(text).await;
                                 }
-                                Err(e) => println!("  ! could not set the clipboard: {e}"),
                             }
                         }
                     }
                     icdf::Event::HalfClose { stream } if st.files.contains_key(&stream) => {
                         let fr = st.files.remove(&stream).unwrap();
                         println!("  ★ FILE saved: {} ({} of {} bytes)", fr.path.display(), fr.written, fr.total);
-                        if !crate::desktop::window_open() {
+                        let image = fr.total == fr.written && crate::phone_image::received_file(&fr.path);
+                        if !image && !crate::desktop::window_open() {
                             let name = fr.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             crate::util::desktop_notify(
                                 &crate::i18n::t("notify.received", &[]),
@@ -1245,6 +1259,8 @@ enum DbEv {
     None,
     /// Phone is Ready for our clipboard.
     ClipReady,
+    ClipState(bool),
+    DirectClip,
     /// Screencast tapped on the phone (`phone_start_mirror`).
     StartMirror,
     /// The phone's app-list HTTP server is up on this port (`http_msg`).
@@ -1319,6 +1335,32 @@ async fn handle_databus(
     // Matched on the parsed message key, never on substrings: notification
     // text (which anyone can send to the phone) is in these payloads too.
     let inner = databus_message(&text);
+    if let Some(msg) = inner.as_ref() {
+        let outer: serde_json::Value = serde_json::from_str(&text)?;
+        let topic = outer["dbs_msg_topic"]["dbs_topic_name"].as_str().unwrap_or_default();
+        if matches!(topic, "Oplus_MacConnect" | "Oplus_PcConnect") {
+            if let Some(value) = msg["value"].as_str().and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok()) {
+                match msg["key"].as_str() {
+                    Some("switchStatus" | "clipboard_state_active") => {
+                        let flag = if msg["key"] == "switchStatus" { &value["Notice_ClipBoard"] } else { &value["state"] };
+                        if !flag.is_null() {
+                            return Ok(DbEv::ClipState(flag == 1 || flag == "1" || flag == true));
+                        }
+                    }
+                    Some("clipboard_data") if crate::settings::get().share_clipboard => {
+                        if let Some(text) = value["data"]["text"]["content"].as_str() {
+                            crate::scp::pcclip::receive_text(text.to_owned()).await;
+                            return Ok(DbEv::DirectClip);
+                        }
+                    }
+                    Some("MaterialFlow") => {
+                        crate::phone_image::material(&value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     let status = inner.as_ref().and_then(icdf_status);
     let ready = status.as_deref() == Some("Ready");
     if status.as_deref() == Some("Init") {
@@ -1447,7 +1489,9 @@ struct WinChan {
 /// State of an outgoing (PC → phone) clipboard transfer.
 #[derive(Default)]
 struct OutClip {
-    pending: Option<String>,
+    pending: Option<Vec<u8>>,
+    phone_enabled: Option<bool>,
+    direct: bool,
     deadline: Option<tokio::time::Instant>,
     phone_provider: Option<u16>,
     phone_consumer: Option<u16>,
@@ -1466,6 +1510,11 @@ impl OutClip {
         svc: &mut std::collections::HashMap<u16, crate::scp::icdf::SessionState>,
     ) -> anyhow::Result<()> {
         use crate::scp::{epi, icdf, pcclip};
+        if !crate::settings::get().share_clipboard || self.phone_enabled == Some(false) {
+            self.pending = None;
+            self.deadline = None;
+            return Ok(());
+        }
         let Some(text) = self.pending.clone() else { return Ok(()) };
         let Some(provider) = self.phone_provider else {
             let q = epi::session_frame(epi::CAPEX_SESSION, &pcclip::capex_query_for(&[pcclip::PROFILE]));
@@ -1499,10 +1548,13 @@ impl OutClip {
             icdf::data_frame(stream, icdf::CMD_DATA_TO_SERVER, 0, &pcclip::clip_data_proto(&text)),
             icdf::frame(stream, icdf::CMD_HALF_CLOSE, &[]),
         ] {
-            let f = st.wrap(sid, &frame)?;
-            epi::write_msg(s, &f).await?;
+            // EPI has a 16-bit message length. ICDF reassembles across messages.
+            for part in frame.chunks(48 * 1024) {
+                let f = st.wrap(sid, part)?;
+                epi::write_msg(s, &f).await?;
+            }
         }
-        println!("  ★ sent clipboard to phone on session {sid} stream {stream} ({} chars)", text.chars().count());
+        println!("  ★ sent clipboard to phone on session {sid} stream {stream} ({} bytes)", text.len());
         self.pending = None;
         Ok(())
     }

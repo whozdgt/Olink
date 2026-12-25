@@ -98,6 +98,11 @@
       "scroll": "<b>Scroll</b> · scroll events (some apps ignore them)"
     },
     "notify": {
+    "preview": "Phone screenshot preview",
+    "image": "Image from phone",
+    "copy": "Copy",
+    "open": "Open",
+    "copy_open": "Copy or open",
       "label": "Notifications and clipboard",
       "desktop": "Show phone notifications as desktop pop-ups",
       "clip": "Share the clipboard with the phone (passwords from password managers are never sent)"

@@ -141,15 +141,27 @@ pub async fn connect(
     }
     anyhow::ensure!(p.msg_type == msg_type::SYNC_SECURE, "expected SYNC_SECURE, got {}", msg_type::name(p.msg_type));
 
+    let peer = SyncSecure::decode(p.data.as_slice())?;
+    tracing::debug!("Secure reply: key length {}, alias length {}", peer.ksc.len(), peer.ksc_alias.len());
+
     // 5. Business interaction: ask phone to accept and dial back our data port.
     let interact_hdr = scp_header(channel, namespace, true, true, 1);
-    write_frame(&mut s, interact_hdr, &cipher.encrypt(b"reconnect interact hello")?).await?;
+    write_frame(&mut s, interact_hdr, &cipher.encrypt(b"interact hello")?).await?;
 
     let until = tokio::time::Instant::now() + INTERACT_TIMEOUT;
     loop {
-        let f = tokio::time::timeout_at(until, read_frame(&mut s)).await??;
+        let f = tokio::time::timeout_at(until, read_frame(&mut s)).await?
+            .map_err(|e| anyhow::anyhow!("Waiting for phone approval: {e}"))?;
         anyhow::ensure!(f.header.encrypted, "unencrypted reconnect response");
         let plain = cipher.decrypt(&f.payload)?;
+        tracing::debug!("Approval reply type {}, {} bytes", f.header.struct_type, plain.len());
+        if f.header.struct_type == 0 {
+            let packet = ScpPacket::decode(plain.as_slice())?;
+            if packet.msg_type == msg_type::DISCONNECT {
+                let d = Disconnect::decode(packet.data.as_slice())?;
+                anyhow::bail!("Phone ended reconnect: {}", d.disconnect_reason);
+            }
+        }
         if f.header.struct_type == 1 {
             if plain == b"accept" {
                 println!("  ★ phone accepted PC-initiated reconnect");

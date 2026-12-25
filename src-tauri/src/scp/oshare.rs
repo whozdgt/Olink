@@ -253,6 +253,7 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                 let dir = super::icdf::download_dir();
                 tokio::fs::create_dir_all(&dir).await?;
                 let mut ok = true;
+                let mut image_notified = false;
                 let mut saved_names: Vec<String> = vec![];
                 let mut got: u64 = 0;
                 let offered: Vec<String> = offer.files.iter().filter(|f| !f.is_folder).map(|f| f.name.clone()).collect();
@@ -290,6 +291,9 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                         Ok(saved) => {
                             for (p, n) in saved {
                                 println!("  ★ FILE saved: {} ({n} bytes)", p.display());
+                                if offer.files.len() == 1 && saved_names.is_empty() {
+                                    image_notified = crate::phone_image::received_file(&p);
+                                }
                                 got += n;
                                 saved_names.push(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
                             }
@@ -307,7 +311,7 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                     TaskName::Status,
                     json!({"taskId": offer.task_id, "type": if ok { 1 } else { 2 }}),
                 );
-                if ok && !saved_names.is_empty() && !crate::desktop::window_open() {
+                if ok && !image_notified && !saved_names.is_empty() && !crate::desktop::window_open() {
                     let what = if saved_names.len() == 1 {
                         saved_names[0].clone()
                     } else {

@@ -102,21 +102,55 @@ fn find(name: &str) -> Option<PathBuf> {
 /// Put `text` on the clipboard with the first tool that manages it, and say
 /// which one did. The error lists what was tried, for the log.
 pub fn write(tools: &[Tool], text: &str) -> Result<&'static str, String> {
+    write_bytes(tools, "text/plain;charset=utf-8", text.as_bytes())
+}
+
+pub fn write_bytes(tools: &[Tool], mime: &str, bytes: &[u8]) -> Result<&'static str, String> {
     if tools.is_empty() {
         return Err("no clipboard tool for this session (install wl-clipboard or xclip)".into());
     }
     let mut tried = Vec::new();
     for tool in tools {
         let cmd = match tool {
-            Tool::Wl { copy, .. } => copy.command(&["--type", "text/plain;charset=utf-8"]),
+            Tool::Wl { copy, .. } => copy.command(&["--type", mime]),
+            Tool::Xclip(x) if mime.starts_with("image/") => x.command(&["-selection", "clipboard", "-t", mime]),
             Tool::Xclip(x) => x.command(&["-selection", "clipboard"]),
         };
-        match feed(cmd, text.as_bytes()) {
+        match feed(cmd, bytes) {
             Ok(()) => return Ok(tool.name()),
             Err(e) => tried.push(format!("{}: {e}", tool.name())),
         }
     }
     Err(tried.join("; "))
+}
+
+pub const MAX_CLIP: usize = 7 << 20;
+
+pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { Some("image/png") }
+    else if bytes.starts_with(&[0xff, 0xd8, 0xff]) { Some("image/jpeg") }
+    else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") { Some("image/webp") }
+    else { None }
+}
+
+pub fn read_clip(tool: &Tool) -> Option<Vec<u8>> {
+    let cmd = match tool {
+        Tool::Wl { paste, .. } => paste.command(&["--list-types"]),
+        Tool::Xclip(x) => x.command(&["-selection", "clipboard", "-o", "-t", "TARGETS"]),
+    };
+    let (status, types) = run(cmd)?;
+    let types = String::from_utf8(types).ok()?;
+    if !status.success() || types.lines().any(|t| t.trim() == SECRET_HINT) { return None; }
+    for mime in ["image/png", "image/jpeg", "image/webp"] {
+        if !types.lines().any(|t| t.trim() == mime) { continue; }
+        let cmd = match tool {
+            Tool::Wl { paste, .. } => paste.command(&["-n", "-t", mime]),
+            Tool::Xclip(x) => x.command(&["-selection", "clipboard", "-o", "-t", mime]),
+        };
+        let (status, data) = run(cmd)?;
+        return (status.success() && image_type(&data) == Some(mime)).then_some(data);
+    }
+    read(tool).map(String::into_bytes)
 }
 
 /// The clipboard as text, if there's any.
@@ -166,14 +200,15 @@ fn feed(mut cmd: Command, input: &[u8]) -> Result<(), String> {
 /// clipboard can't fill the pipe and stall the tool.
 fn run(mut cmd: Command) -> Option<(ExitStatus, Vec<u8>)> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
+    let stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
+        let _ = stdout.take(MAX_CLIP as u64 + 1).read_to_end(&mut buf);
         buf
     });
     let status = wait(&mut child);
     let out = reader.join().unwrap_or_default();
+    if out.len() > MAX_CLIP { return None; }
     Some((status?, out))
 }
 

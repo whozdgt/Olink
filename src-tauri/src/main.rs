@@ -21,6 +21,7 @@ mod events;
 mod i18n;
 mod instance;
 mod ipc;
+mod phone_image;
 mod protocol;
 mod scp;
 mod settings;
