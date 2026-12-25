@@ -66,8 +66,35 @@ fn main() {
             }
             return;
         }
-        Some("cast") => {
-            match ipc::cli_request("start_cast", serde_json::json!({ "app": null })) {
+        Some(action @ ("cast" | "send")) => {
+            let (cmd, payload) = if action == "send" {
+                let paths: Vec<std::path::PathBuf> = if args.len() == 1 {
+                    use gtk::prelude::*;
+                    if let Err(e) = gtk::init() {
+                        eprintln!("{e}");
+                        std::process::exit(1);
+                    }
+                    let dialog = gtk::FileChooserNative::new(
+                        Some(&i18n::t("dialog.send_files", &[])),
+                        None::<&gtk::Window>,
+                        gtk::FileChooserAction::Open,
+                        Some(&i18n::t("dialog.send", &[])),
+                        Some(&i18n::t("dialog.cancel", &[])),
+                    );
+                    dialog.set_select_multiple(true);
+                    if dialog.run() != gtk::ResponseType::Accept { return; }
+                    dialog.filenames()
+                } else {
+                    args[1..].iter().map(|path| {
+                        std::path::absolute(path).unwrap_or_else(|_| path.into())
+                    }).collect()
+                };
+                if paths.is_empty() { return; }
+                ("send_paths", serde_json::json!({ "paths": paths }))
+            } else {
+                ("start_cast", serde_json::json!({ "app": null }))
+            };
+            match ipc::cli_request(cmd, payload) {
                 Some(Ok(_)) => {}
                 Some(Err(e)) => {
                     eprintln!("{e}");
@@ -100,6 +127,11 @@ fn main() {
     };
 
     tracing::info!("Olink starting{}", if hidden { " in the tray" } else { "" });
+    // Keep the background daemon alive even if launched from a terminal that closes later.
+    // SAFETY: setting SIGHUP disposition to SIG_IGN is async-signal-safe and process-wide.
+    unsafe {
+        libc::signal(libc::SIGHUP, libc::SIG_IGN);
+    }
     util::migrate_old_name();
     util::tune_allocator();
 
@@ -117,6 +149,7 @@ fn main() {
 
     let app = tauri::Builder::default()
         .setup(move |app| {
+            status::write_bar_status("0");
             events::set_sink(move |ev| {
                 match &ev {
                     // A pairing question needs the user now: open the window
@@ -141,17 +174,32 @@ fn main() {
             if let Err(e) = autostart::sync(settings::get().start_on_login) {
                 tracing::warn!("autostart: {e:#}");
             }
-            // The phone connection server (same as `net-probe pair`).
+            // The phone connection server (same as `net-probe pair`), supervised so
+            // transient boot/Wi-Fi/wake errors never leave the tray dead or stuck at "Starting...".
             tauri::async_runtime::spawn(async {
-                if let Err(e) = discovery::qr_probe::run(&["pair".to_string()]).await {
-                    tracing::error!("phone server stopped: {e:#}");
-                    let busy = e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::AddrInUse);
-                    let msg = if busy {
-                        i18n::t("error.ports_busy", &[])
-                    } else {
-                        i18n::t("error.connection_stopped", &[("error", &e.to_string())])
-                    };
-                    events::emit(events::Event::Fatal { msg });
+                let mut addr_in_use_streak: u32 = 0;
+                loop {
+                    match discovery::qr_probe::run(&["pair".to_string()]).await {
+                        Ok(()) => {
+                            addr_in_use_streak = 0;
+                            tracing::warn!("phone server exited cleanly; restarting in 2 s");
+                            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        }
+                        Err(e) => {
+                            tracing::error!("phone server stopped: {e:#}");
+                            let busy = e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::AddrInUse);
+                            if busy {
+                                addr_in_use_streak += 1;
+                                if addr_in_use_streak >= 4 {
+                                    events::emit(events::Event::Fatal { msg: i18n::t("error.ports_busy", &[]) });
+                                }
+                                tokio::time::sleep(std::time::Duration::from_secs(if addr_in_use_streak >= 4 { 10 } else { 2 })).await;
+                            } else {
+                                addr_in_use_streak = 0;
+                                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                            }
+                        }
+                    }
                 }
             });
             Ok(())
@@ -250,6 +298,9 @@ fn run_window() {
             commands::ui_log,
             commands::phone_state,
             commands::start_cast,
+            commands::set_primary_device,
+            commands::forget_device,
+            commands::connect_device,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the window");

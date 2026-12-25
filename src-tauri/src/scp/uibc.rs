@@ -107,6 +107,7 @@ pub fn android_keycode(name: &str) -> Option<(u32, bool)> {
         "BackSpace" => (67, false),
         "Delete" => (112, false),
         "Tab" => (61, false),
+        "XF86TaskPane" => (187, false), // APP_SWITCH
         "Escape" => (4, false), // BACK
         "Home" | "Super_L" | "Super_R" => (3, false),
         "Left" => (21, false),
@@ -203,6 +204,7 @@ mod tests {
         assert_eq!(android_keycode("5"), Some((12, false)));
         assert_eq!(android_keycode("Return"), Some((66, false)));
         assert_eq!(android_keycode("BackSpace"), Some((67, false)));
+        assert_eq!(android_keycode("XF86TaskPane"), Some((187, false)));
         assert_eq!(android_keycode("Escape"), Some((4, false)));
         assert_eq!(android_keycode("Shift_L"), None);
     }

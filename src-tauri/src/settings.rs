@@ -69,16 +69,20 @@ impl Language {
     }
 }
 
-/// The window's look (Streamline's two themes).
+/// The window's look.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
-    /// Midnight when the desktop is dark, Classic when it's light.
+    /// Apple-style adaptive light/dark when the desktop changes.
     #[default]
     System,
-    /// Black and green.
+    /// Apple Dark (true black, elevated cards, Liquid Glass bar).
+    AppleDark,
+    /// Apple Light (grouped light gray, white cards, Liquid Glass bar).
+    AppleLight,
+    /// Midnight (Streamline black and green).
     Midnight,
-    /// Light, with the bright accents.
+    /// Classic (light, square corners).
     Classic,
 }
 
@@ -132,11 +136,13 @@ pub struct Settings {
     pub language: Language,
     /// The first-start welcome (language choice) has been answered.
     pub setup_done: bool,
+    /// Preferred paired phone device id (12 hex chars) used as the main device.
+    pub primary_device_id: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, start_on_login: true, theme: Theme::System, pc_name: PcName::default(), language: Language::System, setup_done: false }
+        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, start_on_login: true, theme: Theme::System, pc_name: PcName::default(), language: Language::System, setup_done: false, primary_device_id: None }
     }
 }
 

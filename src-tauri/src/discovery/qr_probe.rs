@@ -24,6 +24,89 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UdpSocket};
 
 pub const ONET_PORT: u16 = 46888;
+pub const SDP_PORT: u16 = 10150;
+pub const SDP_SOURCE_PORT: u16 = 10151;
+pub const DEVICE_ID: &str = "4C494E555801"; // "LINUX" + 01
+const SDP_MULTICAST: std::net::Ipv4Addr = std::net::Ipv4Addr::new(239, 255, 255, 250);
+const SDP_BROADCAST: std::net::Ipv4Addr = std::net::Ipv4Addr::new(255, 255, 255, 250);
+
+static CURRENT_IP: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static NEXT_CONN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static ACTIVE_CONN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ACTIVE_CONN_CANCEL: std::sync::Mutex<Option<tokio::sync::watch::Sender<bool>>> = std::sync::Mutex::new(None);
+static RECONNECT_WAKE: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
+static ANNOUNCE_WAKE: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
+
+struct ShutdownGuard(Option<tokio::sync::watch::Sender<bool>>);
+impl Drop for ShutdownGuard {
+    fn drop(&mut self) {
+        if let Some(tx) = self.0.take() {
+            let _ = tx.send(true);
+        }
+    }
+}
+
+fn cached_ip() -> String {
+    if let Ok(ip) = local_ip() {
+        *CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner()) = Some(ip.clone());
+        return ip;
+    }
+    CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default()
+}
+
+fn emit_qr_for_ip(ip: &str, device_id: &str, bt_mac: &str) {
+    let url = qr_url(ip, device_id, bt_mac, &crate::settings::pc_name());
+    let Ok(code) = QrCode::new(url.as_bytes()) else { return };
+    let img = code
+        .render::<unicode::Dense1x2>()
+        .dark_color(unicode::Dense1x2::Light)
+        .light_color(unicode::Dense1x2::Dark)
+        .quiet_zone(true)
+        .build();
+    println!("{img}");
+    let svg = code
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(480, 480)
+        .quiet_zone(true)
+        .build();
+    match save_qr(&svg) {
+        Ok(p) => println!("QR image saved to {}", p.display()),
+        Err(e) => println!("  ! could not save the QR image: {e:#}"),
+    }
+    crate::events::emit(crate::events::Event::Qr { svg, addr: format!("{ip}:{ONET_PORT}") });
+    println!("QR → {url}\n");
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PairingTrust {
+    New,
+    ExactKsc,
+}
+
+fn pairing_trust_in_dir(dir: &std::path::Path, p: &crate::scp::server::Paired) -> PairingTrust {
+    if !(1..=32).contains(&p.peer_device_id.len()) || !p.peer_device_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return PairingTrust::New;
+    }
+    let path = dir.join(format!("pairing-{}.json", p.peer_device_id));
+    let Ok(bytes) = std::fs::read(&path) else { return PairingTrust::New };
+    let Ok(rec) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return PairingTrust::New };
+    let Ok(saved_ksc) = hex::decode(rec["ksc"].as_str().unwrap_or_default()) else { return PairingTrust::New };
+    if saved_ksc.is_empty() || p.ksc.is_empty() {
+        return PairingTrust::New;
+    }
+    if saved_ksc.len() == p.ksc.len()
+        && saved_ksc.iter().zip(p.ksc.iter()).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
+    {
+        return PairingTrust::ExactKsc;
+    }
+    // A model and device ID alone cannot authorize a replacement key.
+    PairingTrust::New
+}
+
+fn pairing_trust(p: &crate::scp::server::Paired) -> PairingTrust {
+    let Ok(dir) = pairing_dir() else { return PairingTrust::New };
+    pairing_trust_in_dir(&dir, p)
+}
 
 /// Build the QR URL exactly as the Windows app does (raw JSON in `param`).
 pub fn qr_url(ip: &str, device_id: &str, bt_mac: &str, name: &str) -> String {
@@ -63,93 +146,193 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
         return Ok(());
     }
     let pair_mode = mode == Some("pair");
-    let ip = match args.get(1) {
-        Some(ip) => ip.clone(),
-        None => local_ip()?,
-    };
+    let pinned_ip = args.get(1).cloned();
     // A fresh identity, so the phone treats us as a NEW PC (first-time pair),
     // not as the Windows install it already trusts.
-    let device_id = "4C494E555801"; // "LINUX" + 01
-    let bt_mac = bt_mac().await.unwrap_or_else(|_| "00:00:00:00:00:00".into());
-    let url = qr_url(&ip, device_id, &bt_mac, &crate::settings::pc_name());
+    let device_id = DEVICE_ID;
+    let mut bt = bt_mac().await.unwrap_or_else(|_| "00:00:00:00:00:00".into());
 
-    let code = QrCode::new(url.as_bytes())?;
-    let img = code
-        .render::<unicode::Dense1x2>()
-        .dark_color(unicode::Dense1x2::Light)
-        .light_color(unicode::Dense1x2::Dark)
-        .quiet_zone(true)
-        .build();
-    println!("{img}");
-    let svg = code
-        .render::<qrcode::render::svg::Color>()
-        .min_dimensions(480, 480)
-        .quiet_zone(true)
-        .build();
-    // For the CLI (the app shows the QR itself): a private runtime dir, not
-    // the shared /tmp. Failing to write it must not stop the server.
-    match save_qr(&svg) {
-        Ok(p) => println!("QR image saved to {}", p.display()),
-        Err(e) => println!("  ! could not save the QR image: {e:#}"),
-    }
-    crate::events::emit(crate::events::Event::Qr { svg: svg.clone(), addr: format!("{ip}:{ONET_PORT}") });
-    println!("QR → {url}\n");
-
-    // Phone (logcat, 2026-11-19): after scanning it opens WLAN_TCP to port 10152
-    // (the "SCP" channel) and tcp-probes 10150. Listen on the whole neighbourhood.
+    // Bind all sockets BEFORE spawning tasks and BEFORE requiring a default route,
+    // so booting before Wi-Fi associates never kills the listener.
     let udp = UdpSocket::bind(("0.0.0.0", ONET_PORT)).await?;
-    // The data channel, the phone's SDP probe (10150) and the ports our
-    // ANNOUNCE advertises (DSP 10151, CSP 10152 = SCP below). Nothing else.
-    let mut ports = vec![ONET_PORT, 10150, 10151, crate::scp::SCP_PORT];
+    let sdp_sockets = if pair_mode {
+        let src = std::net::UdpSocket::bind(("0.0.0.0", SDP_SOURCE_PORT))?;
+        src.set_broadcast(true)?;
+        src.set_nonblocking(true)?;
+        let qry = UdpSocket::bind(("0.0.0.0", SDP_PORT)).await?;
+        let _ = qry.join_multicast_v4(SDP_MULTICAST, std::net::Ipv4Addr::UNSPECIFIED);
+        for (ip, _) in private_ipv4_interfaces() {
+            let _ = qry.join_multicast_v4(SDP_MULTICAST, ip);
+        }
+        Some((std::sync::Arc::new(UdpSocket::from_std(src)?), qry))
+    } else {
+        None
+    };
+    let ports = vec![ONET_PORT, SDP_PORT, SDP_SOURCE_PORT, crate::scp::SCP_PORT];
+    let mut bound_ports = Vec::with_capacity(ports.len());
+    for port in ports {
+        bound_ports.push((port, TcpListener::bind(("0.0.0.0", port)).await?));
+    }
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let _shutdown = ShutdownGuard(Some(shutdown_tx));
+
     if pair_mode {
-        ports.retain(|&p| p != crate::scp::SCP_PORT);
-        let tcp = TcpListener::bind(("0.0.0.0", crate::scp::SCP_PORT)).await?;
-        let me = crate::scp::server::LocalIdentity {
-            device_id: device_id.to_string(),
-            device_name: crate::settings::pc_name(),
-            model_id: "B5339A".into(),
-        };
+        ensure_primary_device();
+        emit_paired_devices();
+        let mut stop = shutdown_rx.clone();
         tokio::spawn(async move {
+            use std::time::Duration;
+            let mut delay = 2;
             loop {
-                let Ok((mut s, peer)) = tcp.accept().await else { break };
-                let Some(slot) = ConnSlot::take() else {
-                    println!("  ! too many connections; dropping {peer}");
+                tokio::select! {
+                    _ = stop.changed() => break,
+                    _ = RECONNECT_WAKE.notified() => delay = 2,
+                    _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+                }
+                if crate::events::connected() || cached_ip().is_empty() {
+                    delay = 2;
                     continue;
-                };
-                println!("\n[{:>7.3}s] SCP connection from {peer}", t0().elapsed().as_secs_f32());
-                let me = me.clone();
-                tokio::spawn(async move {
-                    let _slot = slot;
-                    match crate::scp::server::accept(&mut s, &me).await {
-                        Ok(p) => {
-                            let cipher = Some(crate::scp::ukey2::SessionCipher::new(&p.ukey2));
-                            // The QR holds no secret, so anyone on the network can get this
-                            // far. Nothing is saved, and the phone isn't let in, unless the
-                            // user says this is the phone they're pairing.
-                            if !crate::approval::ask_pairing(&p.peer_sync.device_name, &p.peer_sync.model_id, peer.ip()).await {
-                                println!("  ✗ pairing with {:?} ({peer}) not allowed", p.peer_sync.device_name);
-                                crate::scp::server::observe(&mut s, cipher, None, 25, false).await;
-                                return;
+                }
+                let Some(id) = crate::settings::get().primary_device_id else { continue };
+                tokio::select! {
+                    _ = stop.changed() => break,
+                    result = tokio::time::timeout(Duration::from_secs(12), connect_device(Some(&id))) => {
+                        delay = match result {
+                            Ok(Ok(())) => 10,
+                            Ok(Err(e)) => {
+                                tracing::debug!("Saved phone reconnect: {e}");
+                                (delay * 2).min(60)
                             }
-                            println!("\n*** PAIRED with {:?} ({}) ***", p.peer_sync.device_name, p.peer_device_id);
-                            match save_pairing(&p) {
-                                Ok(path) => println!("    key saved to {}", path.display()),
-                                Err(e) => println!("    could not save key: {e:#}"),
-                            }
-                            println!("    watching what the phone sends next…");
-                            crate::scp::server::observe(&mut s, cipher, Some(peer.ip()), 120, true).await;
-                        }
-                        Err(e) => println!("  ✗ SCP handshake failed: {e:#}"),
+                            Err(_) => { tracing::debug!("Reconnect deadline reached"); (delay * 2).min(60) },
+                        };
                     }
-                });
+                }
             }
         });
     }
-    for port in ports {
-        let tcp = TcpListener::bind(("0.0.0.0", port)).await?;
+
+    if let Some(ip) = pinned_ip.clone().or_else(|| local_ip().ok()) {
+        *CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner()) = Some(ip.clone());
+        emit_qr_for_ip(&ip, device_id, &bt);
+        println!("listening on TCP {ONET_PORT}, 10150-10152 and UDP {ONET_PORT} at {ip} — scan the QR now…");
+    } else {
+        *CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        println!("listening on TCP {ONET_PORT}, 10150-10152 and UDP {ONET_PORT} — waiting for network IP…");
+    }
+
+    if pinned_ip.is_none() {
+        let mut srx = shutdown_rx.clone();
+        let dev_id = device_id.to_string();
         tokio::spawn(async move {
             loop {
-                let Ok((mut s, peer)) = tcp.accept().await else { break };
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                    _ = srx.changed() => break,
+                }
+                if *srx.borrow() {
+                    break;
+                }
+                if let Ok(new_ip) = local_ip() {
+                    let changed = {
+                        let mut g = CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner());
+                        if g.as_deref() != Some(new_ip.as_str()) {
+                            *g = Some(new_ip.clone());
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if changed {
+                        if bt == "00:00:00:00:00:00" {
+                            if let Ok(mac) = bt_mac().await {
+                                bt = mac;
+                            }
+                        }
+                        println!("  ★ network address updated to {new_ip} — refreshing QR");
+                        emit_qr_for_ip(&new_ip, &dev_id, &bt);
+                        RECONNECT_WAKE.notify_one();
+                        ANNOUNCE_WAKE.notify_one();
+                    }
+                }
+            }
+        });
+    }
+
+    if let Some((sdp_src, sdp_qry)) = sdp_sockets {
+        let src_reply = sdp_src.clone();
+        let mut srx_qry = shutdown_rx.clone();
+        tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            let mut joined_ifaces: std::collections::HashSet<std::net::Ipv4Addr> =
+                private_ipv4_interfaces().into_iter().map(|(ip, _)| ip).collect();
+            let mut refresh = tokio::time::interval(std::time::Duration::from_secs(10));
+            refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    _ = refresh.tick() => {
+                        for (ip, _) in private_ipv4_interfaces() {
+                            if joined_ifaces.insert(ip) {
+                                let _ = sdp_qry.join_multicast_v4(SDP_MULTICAST, ip);
+                            }
+                        }
+                    }
+                    r = sdp_qry.recv_from(&mut buf) => match r {
+                        Ok((n, peer)) => {
+                            let raw = &buf[..n];
+                            if raw.starts_with(b"QUERY ") && raw.windows(b"NS: scp.device".len()).any(|w| w == b"NS: scp.device") {
+                                let text = String::from_utf8_lossy(raw);
+                                let vip = local_ip_for(peer.ip()).unwrap_or_else(cached_ip);
+                                if !vip.is_empty() {
+                                    let reply = sdp_announce(&text, &vip);
+                                    if let Err(e) = src_reply.send_to(reply.as_bytes(), peer).await {
+                                        tracing::debug!("UDP SDP reply to {peer} failed: {e}");
+                                    } else {
+                                        tracing::trace!("SDP reply to {peer}");
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!("UDP SDP query recv error: {e}");
+                            break;
+                        }
+                    },
+                    _ = srx_qry.changed() => break,
+                }
+            }
+        });
+
+        let mut srx_ann = shutdown_rx.clone();
+        tokio::spawn(async move {
+            loop {
+                if !crate::events::connected() {
+                    send_sdp_announcements(&sdp_src).await;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                    _ = ANNOUNCE_WAKE.notified() => {}
+                    _ = srx_ann.changed() => break,
+                }
+                if *srx_ann.borrow() {
+                    break;
+                }
+            }
+        });
+    }
+
+    for (port, tcp) in bound_ports {
+        let mut srx = shutdown_rx.clone();
+        tokio::spawn(async move {
+            loop {
+                let accepted = tokio::select! {
+                    r = tcp.accept() => match r {
+                        Ok(pair) => pair,
+                        Err(_) => break,
+                    },
+                    _ = srx.changed() => break,
+                };
+                let (mut s, peer) = accepted;
                 let Some(slot) = ConnSlot::take() else {
                     println!("  ! too many connections; dropping {peer}");
                     continue;
@@ -157,6 +340,10 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                 println!("[{:>7.3}s] TCP CONNECT :{port} from {peer}", t0().elapsed().as_secs_f32());
                 tokio::spawn(async move {
                     let _slot = slot;
+                    if pair_mode && matches!(port, SDP_PORT | crate::scp::SCP_PORT) {
+                        serve_control(s, peer).await;
+                        return;
+                    }
                     if port == ONET_PORT {
                         // Data channel: we must send the PD OFFER first (scp/epi.rs).
                         use crate::scp::epi;
@@ -193,12 +380,15 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                         let mut cast_tx = std::env::var_os("OPLUS_CAST").is_some().then_some(cast_tx);
                         let cast_mirror_tx = cast_tx.clone();
                         // Reports Connected/Disconnected to the app for this data channel.
-                        let mut conn = ConnGuard { peer: peer.ip().to_string(), up: false };
+                        let conn_id = NEXT_CONN_ID.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let (cancel_tx, mut cancel_rx) = tokio::sync::watch::channel(false);
+                        let mut conn = ConnGuard { id: conn_id, peer: peer.ip().to_string(), up: false };
                         let cast_auto = std::env::var("OPLUS_CAST").map_or(false, |v| v != "manual");
                         let cast_auth = std::sync::Arc::new(crate::scp::odmf::AuthInfo::generate());
                         let mut authed = false;
                         // Set only after a valid AUTH_REQUEST; CONFIRM must carry this MAC.
                         let mut expected_confirm: Option<[u8; 8]> = None;
+                        let mut auth_dev: Option<String> = None;
                         let mut cipher: Option<epi::AppCipher> = None;
                         let mut dbr_msg_id: u16 = 0;
                         let mut svc: std::collections::HashMap<u16, crate::scp::icdf::SessionState> = Default::default();
@@ -208,6 +398,12 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                         loop {
                             let deadline = out.deadline;
                             tokio::select! {
+                                _ = cancel_rx.changed() => {
+                                    if *cancel_rx.borrow() {
+                                        println!("  :{port} {peer} closed (replaced by newer phone connection)");
+                                        return;
+                                    }
+                                }
                                 r = async {
                                     // Strangers get 30 s to authenticate; once the phone has,
                                     // silence is normal (it only talks when something happens).
@@ -232,9 +428,10 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                             phone_id = r.device_id;
                                         }
                                         match answer_auth(&mut s, &m).await {
-                                            Ok((c, confirm)) => {
+                                            Ok((c, confirm, dev)) => {
                                                 cipher = Some(c);
                                                 expected_confirm = Some(confirm);
+                                                auth_dev = Some(dev);
                                             }
                                             Err(e) => {
                                                 println!("  ! auth: {e:#} — closing");
@@ -254,6 +451,13 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                         }
                                         authed = true;
                                         println!("     AUTH_CONFIRM received — data channel authenticated");
+                                        if let Some(dev) = auth_dev.take() {
+                                            let _ = touch_paired_peer(&dev, peer.ip());
+                                        }
+                                        if let Some(old_tx) = ACTIVE_CONN_CANCEL.lock().unwrap_or_else(|p| p.into_inner()).replace(cancel_tx.clone()) {
+                                            let _ = old_tx.send(true);
+                                        }
+                                        ACTIVE_CONN_ID.store(conn_id, std::sync::atomic::Ordering::SeqCst);
                                         conn.up = true;
                                         crate::events::emit(crate::events::Event::Connected { peer: conn.peer.clone() });
                                         // The app's "Start screen cast" button goes through the same path.
@@ -432,7 +636,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                 }
                                 Some(_task_id) = fsend_rx.recv() => {
                                     if let (Some(sid), Some(port), Some(c)) = (win.session, win.server_port, cipher.as_ref()) {
-                                        let ip = local_ip().unwrap_or_default();
+                                        let ip = cached_ip();
                                         let msg = crate::scp::pcsend::serverstart_json(&ip, port);
                                         let st = svc.entry(sid).or_insert_with(|| crate::scp::icdf::SessionState::new(c.fresh()));
                                         // Plain UTF-8 JSON: the phone's PtcDataSocket.onReceive does
@@ -450,7 +654,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                 }
                                 Some(ev) = cast_rx.recv() => {
                                     if let Some(c) = cipher.as_mut() {
-                                        let ip = local_ip().unwrap_or_default();
+                                        let ip = cached_ip();
                                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
                                         if ev == CastEv::Notifications {
                                             let p = serde_json::json!({"key": "HeySynergy_Notification_Add", "value": ""}).to_string();
@@ -490,7 +694,9 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                 Some(text) = clip_rx.recv() => {
                                     println!("  ★ desktop clipboard changed ({} chars) → sending to phone", text.chars().count());
                                     out.pending = Some(text);
-                                    out.deadline = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(1500));
+                                    // Give the phone up to 5 s to wake Wi-Fi and publish IcdfStatus=Ready;
+                                    // 1.5 s was losing the race (~1.6-2.0 s) and sending before Ready arrived.
+                                    out.deadline = Some(tokio::time::Instant::now() + std::time::Duration::from_millis(5000));
                                     if let Some(c) = cipher.as_mut() {
                                         let relay = crate::scp::pcclip::clipboard_init_relay("4C494E555801");
                                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
@@ -504,7 +710,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                 }
                                 _ = async { tokio::time::sleep_until(deadline.unwrap()).await }, if deadline.is_some() => {
                                     out.deadline = None;
-                                    println!("     (no Ready from phone within 1.5 s; proceeding anyway)");
+                                    println!("     (no Ready from phone within 5 s; proceeding anyway)");
                                     if let Some(c) = cipher.as_ref() {
                                         if let Err(e) = out.advance(&mut s, c, &mut svc).await { println!("  ! pc→phone: {e:#}"); }
                                     }
@@ -526,7 +732,8 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                 // SDP probe (`QUERY * HTTP/1.1`, MAN "sdp/1"): answer like the phone's
                                 // own probe server does, with an ANNOUNCE describing us.
                                 if port == 10150 && buf[..n].starts_with(b"QUERY * HTTP/1.1") {
-                                    let reply = sdp_announce(&String::from_utf8_lossy(&buf[..n]), &local_ip().unwrap_or_default());
+                                    let vip = local_ip_for(peer.ip()).unwrap_or_else(cached_ip);
+                                    let reply = sdp_announce(&String::from_utf8_lossy(&buf[..n]), &vip);
                                     println!("  → SDP ANNOUNCE ({} bytes)", reply.len());
                                     if let Err(e) = s.write_all(reply.as_bytes()).await {
                                         println!("  ! write: {e}");
@@ -540,21 +747,27 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
             }
         });
     }
-    println!("listening on TCP {ONET_PORT}, 10150-10152 and UDP {ONET_PORT} at {ip} — scan the QR now…");
     let _ = t0();
 
     let mut ubuf = vec![0u8; 65536];
+    let mut srx = shutdown_rx;
     loop {
-        let (n, peer) = udp.recv_from(&mut ubuf).await?;
-        println!("[{:>7.3}s] UDP {peer} -> {n} bytes", t0().elapsed().as_secs_f32());
-        if crate::util::debug() {
-            dump("   ", &ubuf[..n]);
+        tokio::select! {
+            r = udp.recv_from(&mut ubuf) => {
+                let (n, peer) = r?;
+                println!("[{:>7.3}s] UDP {peer} -> {n} bytes", t0().elapsed().as_secs_f32());
+                if crate::util::debug() {
+                    dump("   ", &ubuf[..n]);
+                }
+            }
+            _ = srx.changed() => break,
         }
     }
+    Ok(())
 }
 
-/// TCP keepalive on the phone's data channel: probes after 60 s of silence,
-/// every 15 s, 5 misses = gone (about 2 minutes to notice a phone that left).
+/// TCP keepalive on the phone's data channel: probes after 45 s of silence,
+/// every 10 s, 5 misses = gone (~95 s, tolerating Android Wi-Fi power-save).
 fn enable_keepalive(s: &tokio::net::TcpStream) {
     use std::os::fd::AsRawFd;
     let fd = s.as_raw_fd();
@@ -563,8 +776,8 @@ fn enable_keepalive(s: &tokio::net::TcpStream) {
         unsafe { libc::setsockopt(fd, level, opt, (&v as *const libc::c_int).cast(), std::mem::size_of::<libc::c_int>() as libc::socklen_t) }
     };
     set(libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1);
-    set(libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 60);
-    set(libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 15);
+    set(libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 45);
+    set(libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 10);
     set(libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 5);
 }
 
@@ -598,11 +811,114 @@ fn t0() -> &'static Instant {
     T0.get_or_init(Instant::now)
 }
 
-/// The IPv4 address of the default-route interface.
+/// Private IPv4 `(addr, broadcast)` pairs across active non-loopback interfaces.
+fn private_ipv4_interfaces() -> Vec<(std::net::Ipv4Addr, std::net::Ipv4Addr)> {
+    use std::net::Ipv4Addr;
+    let mut out = Vec::new();
+    let mut ptr: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs populates `ptr` and is paired with freeifaddrs below.
+    if unsafe { libc::getifaddrs(&mut ptr) } != 0 || ptr.is_null() {
+        return out;
+    }
+    struct Guard(*mut libc::ifaddrs);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            // SAFETY: freeing the list returned by getifaddrs.
+            unsafe { libc::freeifaddrs(self.0) };
+        }
+    }
+    let _guard = Guard(ptr);
+    let mut cur = ptr;
+    while !cur.is_null() {
+        // SAFETY: walking non-null linked list entries from getifaddrs.
+        let ifa = unsafe { &*cur };
+        cur = ifa.ifa_next;
+        let flags = ifa.ifa_flags as i32;
+        if (flags & libc::IFF_UP) == 0 || (flags & libc::IFF_LOOPBACK) != 0 || ifa.ifa_addr.is_null() {
+            continue;
+        }
+        // SAFETY: checking sa_family before casting to sockaddr_in.
+        let family = unsafe { (*ifa.ifa_addr).sa_family } as i32;
+        if family != libc::AF_INET {
+            continue;
+        }
+        // SAFETY: family == AF_INET guarantees sockaddr_in layout.
+        let addr_in = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
+        let ip = Ipv4Addr::from(u32::from_be(addr_in.sin_addr.s_addr));
+        if !ip.is_private() {
+            continue;
+        }
+        let bcast = if !ifa.ifa_netmask.is_null()
+            && unsafe { (*ifa.ifa_netmask).sa_family } as i32 == libc::AF_INET
+        {
+            // SAFETY: family == AF_INET guarantees sockaddr_in layout.
+            let mask_in = unsafe { &*(ifa.ifa_netmask as *const libc::sockaddr_in) };
+            let mask = u32::from_be(mask_in.sin_addr.s_addr);
+            Ipv4Addr::from((u32::from(ip) & mask) | !mask)
+        } else {
+            Ipv4Addr::new(ip.octets()[0], ip.octets()[1], ip.octets()[2], 255)
+        };
+        if !out.iter().any(|(existing, _)| *existing == ip) {
+            out.push((ip, bcast));
+        }
+    }
+    out
+}
+
+/// The local IPv4 address used to reach `target`.
+fn local_ip_for(target: std::net::IpAddr) -> Option<String> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect(std::net::SocketAddr::new(target, 9)).ok()?;
+    let ip = s.local_addr().ok()?.ip();
+    (!ip.is_unspecified()).then(|| ip.to_string())
+}
+
+/// Best local private IPv4 address for the pairing QR / SDP announcements.
 fn local_ip() -> anyhow::Result<String> {
+    if let Ok(s) = std::net::UdpSocket::bind("0.0.0.0:0") {
+        if s.connect("192.0.2.1:9").is_ok() {
+            if let Ok(addr) = s.local_addr() {
+                if let std::net::IpAddr::V4(v4) = addr.ip() {
+                    if v4.is_private() {
+                        return Ok(v4.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if let Some((ip, _)) = private_ipv4_interfaces().into_iter().next() {
+        return Ok(ip.to_string());
+    }
     let s = std::net::UdpSocket::bind("0.0.0.0:0")?;
-    s.connect("192.0.2.1:9")?; // TEST-NET; no packet is sent for UDP connect
+    s.connect("192.0.2.1:9")?;
     Ok(s.local_addr()?.ip().to_string())
+}
+
+async fn send_sdp_announcements(sock: &UdpSocket) {
+    let default_ip = cached_ip();
+    if !default_ip.is_empty() {
+        let payload = sdp_announce("", &default_ip);
+        for port in [SDP_PORT, SDP_SOURCE_PORT] {
+            let _ = sock.send_to(payload.as_bytes(), (SDP_BROADCAST, port)).await;
+        }
+    }
+    for (ip, bcast) in private_ipv4_interfaces() {
+        let payload = sdp_announce("", &ip.to_string());
+        for port in [SDP_PORT, SDP_SOURCE_PORT] {
+            let _ = sock.send_to(payload.as_bytes(), (bcast, port)).await;
+        }
+    }
+    for dev in list_paired_devices() {
+        if let Ok(ip) = dev.peer_ip.parse::<std::net::IpAddr>() {
+            let vip = local_ip_for(ip).unwrap_or_else(|| default_ip.clone());
+            if !vip.is_empty() {
+                let payload = sdp_announce("", &vip);
+                for port in [SDP_PORT, SDP_SOURCE_PORT] {
+                    let _ = sock.send_to(payload.as_bytes(), (ip, port)).await;
+                }
+            }
+        }
+    }
 }
 
 async fn bt_mac() -> anyhow::Result<String> {
@@ -621,7 +937,7 @@ fn save_qr(svg: &str) -> anyhow::Result<std::path::PathBuf> {
 }
 
 /// Answer the data channel's KSC AUTH_REQUEST using the key saved at pairing.
-async fn answer_auth(s: &mut (impl tokio::io::AsyncWrite + Unpin), m: &[u8]) -> anyhow::Result<(crate::scp::epi::AppCipher, [u8; 8])> {
+async fn answer_auth(s: &mut (impl tokio::io::AsyncWrite + Unpin), m: &[u8]) -> anyhow::Result<(crate::scp::epi::AppCipher, [u8; 8], String)> {
     use crate::scp::epi;
     let r = epi::parse_auth_request(m)?;
     let dev = hex::encode_upper(r.device_id);
@@ -636,7 +952,7 @@ async fn answer_auth(s: &mut (impl tokio::io::AsyncWrite + Unpin), m: &[u8]) -> 
     let (resp, confirm, _session) = epi::build_auth_response(&ksc, &r, qs, ts);
     println!("  → AUTH_RESPONSE {} (expect CONFIRM mac {})", hex::encode(&resp), hex::encode(confirm));
     epi::write_msg(s, &resp).await?;
-    Ok((epi::AppCipher::new(&ksc, r.qc, qs), confirm))
+    Ok((epi::AppCipher::new(&ksc, r.qc, qs), confirm, dev))
 }
 
 /// One frame on a service data session (e.g. clipboard channel 104):
@@ -782,15 +1098,26 @@ pub fn request_cast(app: Option<String>) -> anyhow::Result<()> {
     tx.send(ev).map_err(|_| anyhow::anyhow!("{}", crate::i18n::t("error.cast_closed", &[])))
 }
 
-/// Emits Disconnected when an authenticated data channel goes away.
+/// Emits Disconnected when the active authenticated data channel goes away.
 struct ConnGuard {
+    id: u64,
     peer: String,
     up: bool,
 }
 
 impl Drop for ConnGuard {
     fn drop(&mut self) {
-        if self.up {
+        if self.up
+            && ACTIVE_CONN_ID
+                .compare_exchange(
+                    self.id,
+                    0,
+                    std::sync::atomic::Ordering::SeqCst,
+                    std::sync::atomic::Ordering::SeqCst,
+                )
+                .is_ok()
+        {
+            *CAST_REQ.lock().unwrap_or_else(|p| p.into_inner()) = None;
             crate::events::emit(crate::events::Event::Disconnected);
         }
     }
@@ -1181,19 +1508,87 @@ impl OutClip {
     }
 }
 
-/// Reply to an SDP `QUERY` the way the phone's own probe server does
-/// (captured 2026-11-19): ANNOUNCE with our id/type/name and the SCP port.
+// ColorOS can send a QUERY and the binary HELLO on the same TCP
+// connection. Keep the buffered reader across the protocol boundary.
+async fn serve_control(stream: tokio::net::TcpStream, peer: std::net::SocketAddr) {
+    use tokio::io::AsyncBufReadExt;
+    let mut s = tokio::io::BufReader::new(stream);
+    let vip = local_ip_for(peer.ip()).unwrap_or_else(cached_ip);
+    let probe = async {
+        while s.fill_buf().await?.first() == Some(&b'Q') {
+            let mut query = Vec::new();
+            while !query.ends_with(b"\r\n\r\n") {
+                anyhow::ensure!(query.len() < 8192, "oversized query");
+                query.push(s.read_u8().await?);
+            }
+            anyhow::ensure!(query.starts_with(b"QUERY "), "invalid SDP query");
+            let reply = sdp_announce(&String::from_utf8_lossy(&query), &vip);
+            s.write_all(reply.as_bytes()).await?;
+        }
+        anyhow::ensure!(!s.buffer().is_empty(), "probe closed");
+        Ok::<_, anyhow::Error>(())
+    };
+    if !matches!(tokio::time::timeout(std::time::Duration::from_secs(15), probe).await, Ok(Ok(()))) {
+        return;
+    }
+    let me = crate::scp::server::LocalIdentity {
+        device_id: DEVICE_ID.to_string(),
+        device_name: crate::settings::pc_name(),
+        model_id: "B5339A".into(),
+    };
+    match crate::scp::server::accept(&mut s, &me).await {
+        Ok(p) => {
+            let cipher = Some(crate::scp::ukey2::SessionCipher::new(&p.ukey2));
+            // A replacement key needs explicit approval.
+            let trust = pairing_trust(&p);
+            if trust == PairingTrust::New
+                && !crate::approval::ask_pairing(&p.peer_sync.device_name, &p.peer_sync.model_id, peer.ip()).await
+            {
+                println!("  ✗ pairing with {:?} ({peer}) not allowed", p.peer_sync.device_name);
+                crate::scp::server::observe(&mut s, cipher, None, 25, false).await;
+                return;
+            }
+            match trust {
+                PairingTrust::ExactKsc => {
+                    println!("*** RECONNECTED saved device {:?} ({}) ***", p.peer_sync.device_name, p.peer_device_id);
+                    let _ = touch_paired_peer(&p.peer_device_id, peer.ip());
+                }
+                PairingTrust::New => {
+                    println!("\n*** PAIRED with {:?} ({}) ***", p.peer_sync.device_name, p.peer_device_id);
+                    match save_pairing(&p, Some(peer.ip())) {
+                        Ok(path) => {
+                            println!("    key saved to {}", path.display());
+                            ensure_primary_device();
+                            emit_paired_devices();
+                        }
+                        Err(e) => println!("    could not save key: {e:#}"),
+                    }
+                }
+            }
+            println!("    watching what the phone sends next…");
+            crate::scp::server::observe(&mut s, cipher, Some(peer.ip()), 120, true).await;
+        }
+        Err(e) => println!("  ✗ SCP handshake failed: {e:#}"),
+    }
+}
+
+/// Reply to an SDP `QUERY` (or build a periodic UDP ANNOUNCE) describing us.
 fn sdp_announce(query: &str, ip: &str) -> String {
     let header = |k: &str| {
         query.lines().find_map(|l| l.strip_prefix(k).map(|v| v.trim().to_string())).unwrap_or_default()
     };
+    let ad = header("AD:");
+    let ad = if ad.is_empty() { "456564" } else { ad.as_str() };
     format!(
-        "ANNOUNCE * HTTP/1.1\r\nMAN: \"sdp/1\"\r\nNS: scp.device\r\nDSP: 10151\r\nCSP: 10152\r\nDMS: 0\r\n\
-         PDID: 4C494E555801\r\nAD: {}\r\nDT: 6\r\nDN: {}\r\nVIRTUAL_IP: {ip}\r\nNSDATA: \r\n\r\n",
-        header("AD:"),
+        "ANNOUNCE * HTTP/1.1\r\nMAN: \"sdp/1\"\r\nNS: scp.device\r\nDSP: 10151\r\nCSP: 10150\r\nDMS: 0\r\n\
+         PDID: {DEVICE_ID}\r\nAD: {ad}\r\nDT: 6\r\nDN: {}\r\nVIRTUAL_IP: {ip}\r\nNSDATA: \r\n\r\n",
         // Checked: no line breaks (settings::PcName).
         crate::settings::pc_name()
     )
+}
+
+fn valid_device_id(id: &str) -> bool {
+    (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn pairing_dir() -> anyhow::Result<std::path::PathBuf> {
@@ -1204,43 +1599,280 @@ fn pairing_dir() -> anyhow::Result<std::path::PathBuf> {
         .join("olink"))
 }
 
-fn save_pairing(p: &crate::scp::server::Paired) -> anyhow::Result<std::path::PathBuf> {
+fn write_pairing_json(dir: &std::path::Path, device_id: &str, rec: &serde_json::Value) -> anyhow::Result<std::path::PathBuf> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let dir = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))
-        .ok_or_else(|| anyhow::anyhow!("no HOME"))?
-        .join("olink");
-    // The id comes from the peer: allow only hex so it can't escape `dir`.
-    anyhow::ensure!(
-        (1..=32).contains(&p.peer_device_id.len()) && p.peer_device_id.bytes().all(|b| b.is_ascii_hexdigit()),
-        "peer device id {:?} is not hex; not saving",
-        p.peer_device_id
-    );
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    let path = dir.join(format!("pairing-{}.json", p.peer_device_id));
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+    anyhow::ensure!(valid_device_id(device_id), "peer device id {device_id:?} is not hex; not saving");
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    let path = dir.join(format!("pairing-{device_id}.json"));
+    // Written to a fresh temp file, then renamed over: an existing file keeps
+    // no old (possibly wider) permissions and is never half-written.
+    let tmp = dir.join(format!(".pairing-{device_id}.json.tmp"));
+    let _ = std::fs::remove_file(&tmp);
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+    f.write_all(serde_json::to_string_pretty(rec)?.as_bytes())?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(path)
+}
+
+fn save_pairing(p: &crate::scp::server::Paired, peer_ip: Option<std::net::IpAddr>) -> anyhow::Result<std::path::PathBuf> {
+    let dir = pairing_dir()?;
+    let existing = std::fs::read(dir.join(format!("pairing-{}.json", p.peer_device_id)))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let ip_str = peer_ip
+        .map(|ip| ip.to_string())
+        .or_else(|| existing.as_ref().and_then(|v| v["peer_ip"].as_str().map(str::to_string)))
+        .unwrap_or_default();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
     let rec = serde_json::json!({
         "peer_device_id": p.peer_device_id,
         "peer_name": p.peer_sync.device_name,
         "peer_model": p.peer_sync.model_id,
+        "peer_ip": ip_str,
         "ksc": hex::encode(&p.ksc),
         "ksc_alias": hex::encode(&p.ksc_alias),
         "session_key": hex::encode(p.ukey2.session_key),
         "session_iv": hex::encode(p.ukey2.session_iv),
-        "paired_at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs(),
+        "paired_at": now,
+        "last_seen": now,
     });
-    // Written to a fresh temp file, then renamed over: an existing file keeps
-    // no old (possibly wider) permissions and is never half-written.
-    let tmp = dir.join(format!(".pairing-{}.json.tmp", p.peer_device_id));
-    let _ = std::fs::remove_file(&tmp);
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
-    f.write_all(serde_json::to_string_pretty(&rec)?.as_bytes())?;
-    f.sync_all()?;
-    std::fs::rename(&tmp, &path)?;
+    let path = write_pairing_json(&dir, &p.peer_device_id, &rec)?;
+    ANNOUNCE_WAKE.notify_one();
     Ok(path)
+}
+
+fn touch_paired_peer(device_id: &str, peer_ip: std::net::IpAddr) -> anyhow::Result<()> {
+    anyhow::ensure!(valid_device_id(device_id), "invalid device id");
+    let dir = pairing_dir()?;
+    let path = dir.join(format!("pairing-{device_id}.json"));
+    let mut rec: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+    let ip_str = peer_ip.to_string();
+    let changed = rec["peer_ip"].as_str() != Some(ip_str.as_str());
+    rec["peer_ip"] = serde_json::Value::String(ip_str);
+    rec["last_seen"] = serde_json::json!(now);
+    write_pairing_json(&dir, device_id, &rec)?;
+    ensure_primary_device();
+    if changed {
+        emit_paired_devices();
+    }
+    Ok(())
+}
+
+fn ensure_primary_device() {
+    let mut s = crate::settings::get();
+    let valid_current = s.primary_device_id.as_deref().is_some_and(|id| {
+        valid_device_id(id)
+            && pairing_dir().is_ok_and(|d| d.join(format!("pairing-{id}.json")).is_file())
+    });
+    if valid_current {
+        return;
+    }
+    let next = list_paired_devices().into_iter().next().map(|d| d.device_id);
+    if s.primary_device_id != next {
+        s.primary_device_id = next;
+        let _ = crate::settings::set(s);
+    }
+}
+
+pub fn list_paired_devices() -> Vec<crate::events::PairedDevice> {
+    let Ok(dir) = pairing_dir() else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let primary_id = crate::settings::get().primary_device_id;
+    let mut items: Vec<(u64, crate::events::PairedDevice)> = rd
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name();
+            let s = n.to_string_lossy();
+            s.starts_with("pairing-") && s.ends_with(".json")
+        })
+        .filter_map(|e| {
+            let v: serde_json::Value = serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok()?;
+            let device_id = v["peer_device_id"].as_str()?.to_string();
+            if !valid_device_id(&device_id) {
+                return None;
+            }
+            let ts = v["last_seen"].as_u64().or_else(|| v["paired_at"].as_u64()).unwrap_or(0);
+            let primary = primary_id.as_deref() == Some(device_id.as_str());
+            Some((
+                ts,
+                crate::events::PairedDevice {
+                    device_id,
+                    name: v["peer_name"].as_str().unwrap_or_default().to_string(),
+                    model: v["peer_model"].as_str().unwrap_or_default().to_string(),
+                    peer_ip: v["peer_ip"].as_str().unwrap_or_default().to_string(),
+                    primary,
+                },
+            ))
+        })
+        .collect();
+    items.sort_by(|(ts_a, a), (ts_b, b)| b.primary.cmp(&a.primary).then_with(|| ts_b.cmp(ts_a)));
+    items.into_iter().map(|(_, d)| d).collect()
+}
+
+pub fn emit_paired_devices() {
+    crate::events::emit(crate::events::Event::PairedDevices { devices: list_paired_devices() });
+}
+
+pub fn set_primary_device(device_id: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(valid_device_id(device_id), "invalid device id");
+    let path = pairing_dir()?.join(format!("pairing-{device_id}.json"));
+    anyhow::ensure!(path.is_file(), "{}", crate::i18n::t("error.device_not_found", &[]));
+    let mut s = crate::settings::get();
+    s.primary_device_id = Some(device_id.to_string());
+    crate::settings::set(s)?;
+    RECONNECT_WAKE.notify_one();
+    emit_paired_devices();
+    ANNOUNCE_WAKE.notify_one();
+    Ok(())
+}
+
+pub fn forget_device(device_id: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(valid_device_id(device_id), "invalid device id");
+    let path = pairing_dir()?.join(format!("pairing-{device_id}.json"));
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let mut s = crate::settings::get();
+    if s.primary_device_id.as_deref() == Some(device_id) {
+        s.primary_device_id = None;
+        let _ = crate::settings::set(s);
+    }
+    ensure_primary_device();
+    emit_paired_devices();
+    Ok(())
+}
+
+pub async fn connect_device(device_id: Option<&str>) -> anyhow::Result<()> {
+    if crate::events::connected() { return Ok(()); }
+    ANNOUNCE_WAKE.notify_one();
+    let target = match device_id {
+        Some(id) => {
+            anyhow::ensure!(valid_device_id(id), "invalid device id");
+            id.to_string()
+        }
+        None => {
+            ensure_primary_device();
+            list_paired_devices()
+                .into_iter()
+                .next()
+                .map(|d| d.device_id)
+                .ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::t("error.no_paired_device", &[])))?
+        }
+    };
+    let path = pairing_dir()?.join(format!("pairing-{target}.json"));
+    let bytes = std::fs::read(&path).map_err(|_| anyhow::anyhow!("{}", crate::i18n::t("error.device_not_found", &[])))?;
+    let rec: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let ip: std::net::IpAddr = rec["peer_ip"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::t("error.device_no_ip", &[])))?
+        .parse()?;
+    let ksc_alias = hex::decode(rec["ksc_alias"].as_str().unwrap_or_default())?;
+    crate::scp::reverse::connect(ip, ONET_PORT, DEVICE_ID, &crate::settings::pc_name(), ksc_alias).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scp::server::Paired;
+    use crate::scp::ukey2::Ukey2Result;
+    use crate::scp::Sync;
+
+    fn sample_paired(key_type: i32, model_id: &str, ksc: Vec<u8>) -> Paired {
+        Paired {
+            peer_sync: Sync {
+                device_name: "Test Phone".into(),
+                key_type,
+                custom_data: vec![],
+                device_type: 8,
+                active_trigger_mode: 1,
+                model_id: model_id.into(),
+                link_type: 1,
+            },
+            peer_device_id: "AABBCCDDEEFF".into(),
+            ksc,
+            ksc_alias: vec![1, 2, 3],
+            ukey2: Ukey2Result {
+                auth_string: [0; 32],
+                next_secret: [0; 32],
+                session_key: [0; 32],
+                session_iv: [0; 12],
+            },
+        }
+    }
+
+    #[test]
+    fn pairing_trust_handles_exact_ksc_and_keytype2_reconnects() {
+        let dir = std::env::temp_dir().join(format!("olink-trust-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let saved = serde_json::json!({
+            "peer_device_id": "AABBCCDDEEFF",
+            "peer_model": "ABCDEF",
+            "ksc": "00112233445566778899aabbccddeeff",
+        });
+        std::fs::write(dir.join("pairing-AABBCCDDEEFF.json"), saved.to_string()).unwrap();
+
+        let exact = sample_paired(2, "ABCDEF", hex::decode("00112233445566778899aabbccddeeff").unwrap());
+        assert_eq!(pairing_trust_in_dir(&dir, &exact), PairingTrust::ExactKsc);
+
+        let rotated_reconnect = sample_paired(2, "ABCDEF", vec![0xaa; 16]);
+        assert_eq!(pairing_trust_in_dir(&dir, &rotated_reconnect), PairingTrust::New);
+
+        let both_reconnect = sample_paired(3, "ABCDEF", vec![0xbb; 16]);
+        assert_eq!(pairing_trust_in_dir(&dir, &both_reconnect), PairingTrust::New);
+
+        let fresh_qr_mismatch = sample_paired(1, "ABCDEF", vec![0xaa; 16]);
+        assert_eq!(pairing_trust_in_dir(&dir, &fresh_qr_mismatch), PairingTrust::New);
+
+        let wrong_model = sample_paired(2, "OTHER", vec![0xaa; 16]);
+        assert_eq!(pairing_trust_in_dir(&dir, &wrong_model), PairingTrust::New);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn split_query_and_pipelined_hello_share_a_connection() {
+        use tokio::io::AsyncBufReadExt;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = tokio::net::TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (server, peer) = listener.accept().await.unwrap();
+        let task = tokio::spawn(serve_control(server, peer));
+        client.write_all(b"QU").await.unwrap();
+        let mut bytes = b"ERY / HTTP/1.1\r\nAD: ABC123\r\n\r\n".to_vec();
+        bytes.extend(hex::decode("40300036000200007b08ad12123408cefacbe1feffffffff0112116163746976655f636f6e6e656374696f6e1a14636f6d2e6865797461702e6163636573736f7279").unwrap());
+        client.write_all(&bytes).await.unwrap();
+        let mut client = tokio::io::BufReader::new(client);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            let mut response = String::new();
+            while !response.ends_with("\r\n\r\n") {
+                assert_ne!(client.read_line(&mut response).await.unwrap(), 0);
+            }
+            assert!(response.contains("AD: ABC123\r\n"));
+            let reply = crate::scp::read_frame(&mut client).await.unwrap();
+            assert!(reply.header.is_hello && reply.header.is_server);
+        }).await.unwrap();
+        drop(client);
+        task.await.unwrap();
+    }
+
+    #[test]
+    fn sdp_announce_populates_ad_and_virtual_ip() {
+        let unsolicited = sdp_announce("", "192.168.1.50");
+        assert!(unsolicited.contains("NS: scp.device\r\n"));
+        assert!(unsolicited.contains("DSP: 10151\r\n"));
+        assert!(unsolicited.contains("CSP: 10150\r\n"));
+        assert!(unsolicited.contains("AD: 456564\r\n"));
+        assert!(unsolicited.contains("VIRTUAL_IP: 192.168.1.50\r\n"));
+
+        let reply = sdp_announce("QUERY * HTTP/1.1\r\nAD: ABC123\r\n\r\n", "10.0.0.5");
+        assert!(reply.contains("AD: ABC123\r\n"));
+        assert!(reply.contains("VIRTUAL_IP: 10.0.0.5\r\n"));
+    }
 }

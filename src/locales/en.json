@@ -14,6 +14,7 @@
     "title": "Phone battery"
   },
   "pair": {
+    "add": "Pair another phone",
     "title": "Connect your phone",
     "qr": "Pairing QR code",
     "starting": "Starting…",
@@ -22,6 +23,13 @@
     "step3": "Scan this code.",
     "again": "Connected before? Tap this PC in <b>Settings → Device connect → PC</b> on the phone, no QR needed.",
     "addr": "This computer: {{addr}}",
+    "saved_title": "Saved phones",
+    "saved_hint": "On the same Wi-Fi, your main phone reconnects automatically in the background.",
+    "main_badge": "Main device",
+    "connect": "Connect",
+    "connecting": "Asking phone to connect…",
+    "set_main": "Set as main",
+    "forget": "Remove",
     "ask": {
       "title": "Allow this phone to connect?",
       "unknown": "Unknown phone",
@@ -37,9 +45,9 @@
   },
   "screen": {
     "title": "Phone screen",
-    "hint": "Show the phone in a window here and use it with your mouse and keyboard.",
+    "hint": "Click to tap, drag to swipe, or type with your keyboard.",
     "showing": "Showing",
-    "cast": "Show phone screen",
+    "cast": "Control phone",
     "footer": "You can also start it on the phone: <b>Settings → Device connect → PC → Screencast</b>. Close the window to stop.",
     "asking": "Asking the phone to share its screen…"
   },
@@ -72,9 +80,11 @@
     "pc_name_hint": "What your phone calls this computer: in OPPO Share and in Settings → Device connect. Leave it empty to use the computer's name. The phone picks up a new name when it next connects.",
     "look": "Look",
     "theme": {
-      "system": "<b>Match my desktop</b> · Midnight when it's dark, Classic when it's light",
+      "system": "<b>Match my desktop</b> · Adaptive Light &amp; Dark",
+      "apple_dark": "<b>Dark</b> · deep black, blue accent, Liquid Glass",
+      "apple_light": "<b>Light</b> · grouped gray, crisp white, Liquid Glass",
       "midnight": "<b>Midnight</b> · black and green",
-      "classic": "<b>Classic</b> · light and colourful"
+      "classic": "<b>Classic</b> · light and square"
     },
     "quality": {
       "label": "Phone screen quality",
@@ -144,6 +154,9 @@
     "quit": "Quit"
   },
   "cast": {
+    "back": "Back",
+    "home": "Home",
+    "recents": "Recent apps",
     "title": "Phone"
   },
   "dialog": {
@@ -198,7 +211,11 @@
     "empty_folder": "{{name}} has no files in it.",
     "no_phone": "no phone connected (or casting disabled)",
     "bad_package": "not an app package name: \"{{name}}\"",
-    "cast_closed": "phone connection closed"
+    "cast_closed": "phone connection closed",
+    "device_not_found": "Saved phone not found.",
+    "no_paired_device": "No paired phone found. Scan the QR code first.",
+    "device_no_ip": "No last IP saved for this phone yet. Open Device connect on the phone once on the same Wi-Fi.",
+    "connect_in_progress": "Already trying to connect to the phone."
   },
   "welcome": {
     "title": "Welcome to Olink",

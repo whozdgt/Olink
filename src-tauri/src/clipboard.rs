@@ -108,7 +108,7 @@ pub fn write(tools: &[Tool], text: &str) -> Result<&'static str, String> {
     let mut tried = Vec::new();
     for tool in tools {
         let cmd = match tool {
-            Tool::Wl { copy, .. } => copy.command(&[]),
+            Tool::Wl { copy, .. } => copy.command(&["--type", "text/plain;charset=utf-8"]),
             Tool::Xclip(x) => x.command(&["-selection", "clipboard"]),
         };
         match feed(cmd, text.as_bytes()) {
@@ -339,6 +339,26 @@ mod tests {
     fn nothing_installed_means_no_tools() {
         assert!(order(true, true, None, None).is_empty());
         assert!(write(&[], "hi").is_err());
+    }
+
+    #[test]
+    fn wayland_write_sets_utf8_text_mime_type() {
+        // Without --type, wl-copy sniffs short strings (e.g. "h") as
+        // application/octet-stream and Linux apps refuse to paste them.
+        let dir = scratch("wl-type");
+        let args_out = dir.join("args");
+        let body_out = dir.join("body");
+        let wl = Tool::Wl {
+            copy: fake(
+                &dir,
+                "wl-copy",
+                &format!("printf '%s\\n' \"$@\" > '{}'; cat > '{}'", args_out.display(), body_out.display()),
+            ),
+            paste: fake(&dir, "wl-paste", "exit 1"),
+        };
+        assert_eq!(write(&[wl], "h"), Ok("wl-clipboard"));
+        assert_eq!(std::fs::read_to_string(&args_out).unwrap(), "--type\ntext/plain;charset=utf-8\n");
+        assert_eq!(std::fs::read_to_string(&body_out).unwrap(), "h");
     }
 
     #[test]

@@ -272,6 +272,21 @@ pub async fn start_cast(app: Option<String>) -> Result<(), String> {
     call("start_cast", json!({ "app": app })).await.map(|_| ())
 }
 
+#[tauri::command]
+pub async fn set_primary_device(device_id: String) -> Result<(), String> {
+    call("set_primary_device", json!({ "deviceId": device_id })).await.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn forget_device(device_id: String) -> Result<(), String> {
+    call("forget_device", json!({ "deviceId": device_id })).await.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn connect_device(device_id: Option<String>) -> Result<(), String> {
+    call("connect_device", json!({ "deviceId": device_id })).await.map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

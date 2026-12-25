@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "olink.phone",
+  "name": "Olink",
+  "version": "1.0.0",
+  "author": "Olink contributors",
+  "description": "Send files and control your phone",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": { "displayName": "Olink", "description": "Drop files to send to your phone", "category": "Tools", "allowMultiple": false, "defaultSection": "right" }
+}

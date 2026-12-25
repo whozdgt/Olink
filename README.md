@@ -154,3 +154,13 @@ UKey2 protocol itself, in Rust; it doesn't include Google's code. Not legal advi
 
 OPPO, OnePlus, realme, ColorOS and O+ Connect are trademarks of their owners.
 Olink is an independent project and isn't affiliated with or endorsed by them.
+
+### Desktop shortcuts and drag and drop
+
+Use `olink send` to open the native file picker, or pass local paths with
+`olink send "/path/to/a file" /path/to/folder`. The background service must
+be running and a phone connected. Use `olink cast` for the phone control window
+and `olink status` for the current connection and transfer state.
+
+[Omarchy bar integration](integrations/omarchy/README.md) adds a drop target,
+battery and transfer progress, and shortcuts to the picker and phone controls.

@@ -61,21 +61,21 @@ pub fn current() -> String {
     line(&STATE.lock().unwrap_or_else(|p| p.into_inner()).now)
 }
 
-/// The paired phone's name, from the newest pairing record.
-fn phone_name() -> String {
-    let dir = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))
-        .map(|d| d.join("olink"));
-    let Some(Ok(rd)) = dir.map(std::fs::read_dir) else { return String::new() };
-    rd.flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("pairing-"))
-        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
-        .max_by_key(|(t, _)| *t)
-        .and_then(|(_, p)| serde_json::from_slice::<serde_json::Value>(&std::fs::read(p).ok()?).ok())
-        .and_then(|v| v["peer_name"].as_str().map(str::to_string))
-        .unwrap_or_default()
+fn phone_name(peer: &str) -> String {
+    crate::discovery::qr_probe::list_paired_devices().into_iter()
+        .find(|d| d.peer_ip == peer)
+        .map(|d| d.name)
+        .unwrap_or_else(|| peer.to_string())
+}
+
+/// The bar watches the private runtime file so it needs no polling process.
+pub fn write_bar_status(line: &str) {
+    if let Ok(dir) = crate::util::private_dir() {
+        let tmp = dir.join("status.tmp");
+        if std::fs::write(&tmp, line).is_ok() {
+            let _ = std::fs::rename(tmp, dir.join("status"));
+        }
+    }
 }
 
 /// Fold an app event into the status; push it to the bar if it changed.
@@ -84,9 +84,9 @@ pub fn on_event(ev: &Event) {
     let s = &mut st.now;
     let mut progress_only = false;
     match ev {
-        Event::Connected { .. } => {
+        Event::Connected { peer } => {
             s.connected = true;
-            s.phone = phone_name();
+            s.phone = phone_name(peer);
         }
         Event::Disconnected => *s = Status { battery: -1, ..Default::default() },
         Event::Battery { level, charging } => {
@@ -125,6 +125,7 @@ pub fn on_event(ev: &Event) {
 /// Olink is quitting: the bar must stop showing a connected phone. Waits
 /// (briefly) so the message goes out before the process ends.
 pub fn on_quit() {
+    write_bar_status("0");
     let child = std::process::Command::new("noctalia")
         .args(["msg", "plugin", "whozdgt/olink:island", "all", "status", "0"])
         .stdin(std::process::Stdio::null())
@@ -145,6 +146,7 @@ pub fn on_quit() {
 
 /// Tell the bar widget (if Noctalia is running it): its IPC, no shell.
 fn push(line: String) {
+    write_bar_status(&line);
     let _ = std::process::Command::new("noctalia")
         .args(["msg", "plugin", "whozdgt/olink:island", "all", "status", &line])
         .stdin(std::process::Stdio::null())

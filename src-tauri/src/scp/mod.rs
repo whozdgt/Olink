@@ -14,6 +14,7 @@ pub mod odmf;
 pub mod pcsend;
 pub mod phoneapps;
 pub mod pcclip;
+pub mod reverse;
 pub mod server;
 pub mod ukey2;
 

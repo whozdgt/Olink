@@ -1,26 +1,17 @@
 /* ------------------------------------------------------------------ *
- * Olink — interface styles, in Streamline's design language.
+ * Olink — Apple HIG & Fluid Interfaces design system.
  *
- * Ported from the Streamline app (github.com/whozdgt/streamline), whose
- * theme lives in src/main.cpp (refreshTheme) and qml/{Btn,Chip,Field}.qml.
- * Same vocabulary, same derived values, so the two apps look like a pair.
+ * Two-layer discipline (Liquid Glass for floating chrome only):
+ *   - Functional layer: sticky header bar, toast pill, modal sheets.
+ *   - Content layer: grouped opaque cards (`--card-fill` on `--ground`),
+ *     concentric radii (18px card / 12px field / 999px pill), neutral
+ *     typography with >= 4.5:1 contrast, and a single vibrant accent.
  *
- *   MIDNIGHT (Streamline's default, used here for dark)
- *     ground  #000000 pure black        ink #1bcc5c  — every word in the
- *     accent colour: accent #16a34a lifted until its HSL lightness clears
- *     0.45, exactly as refreshTheme() does it.
- *     surface #1c1c1e (dialogs)  field #2c2c2e (inputs)
- *     chipFill accent@16%  cardFill accent@10%  glass rgba(44,44,48,.78)
- *     round: cards 14, fields 10, buttons are pills.
- *
- *   CLASSIC (Streamline's other theme, used here for light)
- *     ground #f3f0f5, black ink, square corners, white-ish surfaces.
- *
- * Settings → Look picks one: <html data-theme="midnight|classic">; without
- * it (Match my desktop) `prefers-color-scheme` decides, as below.
- *
- * Constraints kept: no remote resources (the app's CSP), no build step,
- * Inter with the platform fallback, every id left to main.js.
+ * Themes:
+ *   - System (default): adapts automatically to prefers-color-scheme
+ *   - apple_dark / apple_light: explicit Apple Dark & Light
+ *   - midnight: refined Streamline black & green
+ *   - classic: Streamline square editorial light
  * ------------------------------------------------------------------ */
 
 @font-face {
@@ -31,116 +22,218 @@
   src: url("./fonts/Inter-roman.var.woff2") format("woff2");
 }
 
-/* ---- Midnight ---- */
+/* ---- Default / Apple Dark tokens ---- */
 :root {
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter",
+    system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
-  --accent: #16a34a;
-  --ink: #1bcc5c;
-  --ink-soft: #42af6a;
-  --on-ink: #000000;
+  --accent: #0a84ff;
+  --accent-fill: #0974df;       /* >= 4.5:1 with white label */
+  --on-accent: #ffffff;
+  --accent-soft: rgba(10, 132, 255, 0.16);
+  --status-ok: #30d158;
+  --status-ok-fill: rgba(48, 209, 88, 0.16);
+
+  --ink: #ffffff;
+  --ink-soft: rgba(235, 235, 245, 0.68);
+  --on-ink: #ffffff;
   --ground: #000000;
-  --surface: #1c1c1e;
+  --surface: rgba(28, 28, 30, 0.88);
   --field: #2c2c2e;
 
-  --chip-fill: rgba(22, 163, 74, 0.16);
-  --card-fill: rgba(22, 163, 74, 0.10);
-  --glass: rgba(44, 44, 48, 0.78);
-  --glass-line: rgba(255, 255, 255, 0.12);
-  --round-button: rgba(120, 120, 128, 0.36);
+  --chip-fill: rgba(120, 120, 128, 0.24);
+  --card-fill: #1c1c1e;
+  --glass: rgba(34, 34, 38, 0.70);
+  --glass-line: rgba(255, 255, 255, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.14);
+  --round-button: rgba(120, 120, 128, 0.28);
 
-  --hi-sel: rgba(255, 255, 255, 0.12);
+  --hi-sel: rgba(255, 255, 255, 0.14);
   --hi-hover: rgba(255, 255, 255, 0.06);
   --box-fill: rgba(255, 255, 255, 0.05);
-  --box-hover: rgba(255, 255, 255, 0.08);
-  --box-line: rgba(255, 255, 255, 0.175);
+  --box-hover: rgba(255, 255, 255, 0.09);
+  --box-line: rgba(84, 84, 88, 0.55);
 
   --over: rgba(255, 255, 255, 0.10);
-  --over-press: rgba(255, 255, 255, 0.22);
+  --over-press: rgba(255, 255, 255, 0.20);
 
-  --r-card: 14px;
-  --r-field: 10px;
+  --r-sheet: 22px;
+  --r-card: 18px;
+  --r-field: 12px;
   --r-pill: 999px;
 
-  --bad: #e5484d;
-  --bad-fill: rgba(229, 72, 77, 0.16);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-chrome: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --bad: #ff453a;
+  --bad-fill: rgba(255, 69, 58, 0.16);
 
   color-scheme: dark;
 }
 
-/* ---- Classic ---- */
+/* ---- Apple Light (automatic when desktop is light) ---- */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="midnight"]) {
+  :root:not([data-theme="apple_dark"]):not([data-theme="midnight"]) {
+    --accent: #007aff;
+    --accent-fill: #0071ec;
+    --on-accent: #ffffff;
+    --accent-soft: rgba(0, 122, 255, 0.12);
+    --status-ok: #248a3d;
+    --status-ok-fill: rgba(52, 199, 89, 0.16);
+
     --ink: #000000;
-    --ink-soft: rgba(0, 0, 0, 0.72);
+    --ink-soft: rgba(60, 60, 67, 0.75);
     --on-ink: #ffffff;
-    --ground: #f3f0f5;
-    --surface: rgba(255, 255, 255, 0.95);
-    --field: rgba(255, 255, 255, 0.85);
+    --ground: #f2f2f7;
+    --surface: rgba(255, 255, 255, 0.90);
+    --field: rgba(120, 120, 128, 0.12);
 
-    --chip-fill: rgba(0, 0, 0, 0.08);
-    --card-fill: rgba(0, 0, 0, 0.05);
-    --glass: rgba(0, 0, 0, 0.08);
-    --glass-line: rgba(0, 0, 0, 0.175);
-    --round-button: transparent;
+    --chip-fill: rgba(120, 120, 128, 0.12);
+    --card-fill: #ffffff;
+    --glass: rgba(255, 255, 255, 0.68);
+    --glass-line: rgba(60, 60, 67, 0.16);
+    --glass-highlight: rgba(255, 255, 255, 0.85);
+    --round-button: rgba(120, 120, 128, 0.14);
 
-    --hi-sel: rgba(0, 0, 0, 0.12);
-    --hi-hover: rgba(0, 0, 0, 0.06);
-    --box-fill: rgba(0, 0, 0, 0.05);
-    --box-hover: rgba(0, 0, 0, 0.08);
-    --box-line: rgba(0, 0, 0, 0.175);
+    --hi-sel: rgba(0, 0, 0, 0.10);
+    --hi-hover: rgba(0, 0, 0, 0.045);
+    --box-fill: rgba(120, 120, 128, 0.08);
+    --box-hover: rgba(120, 120, 128, 0.14);
+    --box-line: rgba(60, 60, 67, 0.18);
 
-    --over: rgba(0, 0, 0, 0.08);
-    --over-press: rgba(0, 0, 0, 0.18);
+    --over: rgba(0, 0, 0, 0.06);
+    --over-press: rgba(0, 0, 0, 0.14);
 
-    /* Classic is square. */
-    --r-card: 0px;
-    --r-field: 0px;
-    --r-pill: 0px;
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
+    --shadow-chrome: 0 8px 24px rgba(0, 0, 0, 0.08);
 
-    --bad: #b91c1c;
-    --bad-fill: rgba(185, 28, 28, 0.10);
+    --bad: #d70015;
+    --bad-fill: rgba(255, 59, 48, 0.12);
 
     color-scheme: light;
   }
 }
 
-/* The same, when Classic is chosen in Settings. */
+/* ---- Explicit Apple Light ---- */
+:root[data-theme="apple_light"] {
+  --accent: #007aff;
+  --accent-fill: #0071ec;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(0, 122, 255, 0.12);
+  --status-ok: #248a3d;
+  --status-ok-fill: rgba(52, 199, 89, 0.16);
+
+  --ink: #000000;
+  --ink-soft: rgba(60, 60, 67, 0.75);
+  --on-ink: #ffffff;
+  --ground: #f2f2f7;
+  --surface: rgba(255, 255, 255, 0.90);
+  --field: rgba(120, 120, 128, 0.12);
+
+  --chip-fill: rgba(120, 120, 128, 0.12);
+  --card-fill: #ffffff;
+  --glass: rgba(255, 255, 255, 0.68);
+  --glass-line: rgba(60, 60, 67, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --round-button: rgba(120, 120, 128, 0.14);
+
+  --hi-sel: rgba(0, 0, 0, 0.10);
+  --hi-hover: rgba(0, 0, 0, 0.045);
+  --box-fill: rgba(120, 120, 128, 0.08);
+  --box-hover: rgba(120, 120, 128, 0.14);
+  --box-line: rgba(60, 60, 67, 0.18);
+
+  --over: rgba(0, 0, 0, 0.06);
+  --over-press: rgba(0, 0, 0, 0.14);
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-chrome: 0 8px 24px rgba(0, 0, 0, 0.08);
+
+  --bad: #d70015;
+  --bad-fill: rgba(255, 59, 48, 0.12);
+
+  color-scheme: light;
+}
+
+/* ---- Midnight (Streamline black + green, refined hierarchy) ---- */
+:root[data-theme="midnight"] {
+  --accent: #1bcc5c;
+  --accent-fill: #15803d;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(22, 163, 74, 0.18);
+  --status-ok: #1bcc5c;
+  --status-ok-fill: rgba(22, 163, 74, 0.18);
+
+  --ink: #ecfdf5;
+  --ink-soft: rgba(187, 247, 208, 0.72);
+  --on-ink: #000000;
+  --ground: #000000;
+  --surface: rgba(20, 24, 21, 0.90);
+  --field: #1c241e;
+
+  --chip-fill: rgba(22, 163, 74, 0.18);
+  --card-fill: #0d120f;
+  --glass: rgba(18, 24, 20, 0.74);
+  --glass-line: rgba(34, 197, 94, 0.24);
+  --glass-highlight: rgba(74, 222, 128, 0.16);
+  --round-button: rgba(120, 120, 128, 0.28);
+
+  --box-fill: rgba(34, 197, 94, 0.06);
+  --box-hover: rgba(34, 197, 94, 0.11);
+  --box-line: rgba(74, 222, 128, 0.20);
+
+  --bad: #ff5c61;
+  --bad-fill: rgba(229, 72, 77, 0.18);
+
+  color-scheme: dark;
+}
+
+/* ---- Classic (Streamline square editorial light) ---- */
 :root[data-theme="classic"] {
+  --accent: #000000;
+  --accent-fill: #000000;
+  --on-accent: #ffffff;
+  --accent-soft: rgba(0, 0, 0, 0.08);
+  --status-ok: #15803d;
+  --status-ok-fill: rgba(21, 128, 61, 0.12);
+
   --ink: #000000;
   --ink-soft: rgba(0, 0, 0, 0.72);
   --on-ink: #ffffff;
   --ground: #f3f0f5;
-  --surface: rgba(255, 255, 255, 0.95);
+  --surface: rgba(255, 255, 255, 0.96);
   --field: rgba(255, 255, 255, 0.85);
 
   --chip-fill: rgba(0, 0, 0, 0.08);
-  --card-fill: rgba(0, 0, 0, 0.05);
-  --glass: rgba(0, 0, 0, 0.08);
-  --glass-line: rgba(0, 0, 0, 0.175);
+  --card-fill: rgba(255, 255, 255, 0.92);
+  --glass: rgba(255, 255, 255, 0.82);
+  --glass-line: rgba(0, 0, 0, 0.18);
+  --glass-highlight: rgba(255, 255, 255, 0.9);
   --round-button: transparent;
 
   --hi-sel: rgba(0, 0, 0, 0.12);
   --hi-hover: rgba(0, 0, 0, 0.06);
   --box-fill: rgba(0, 0, 0, 0.05);
   --box-hover: rgba(0, 0, 0, 0.08);
-  --box-line: rgba(0, 0, 0, 0.175);
+  --box-line: rgba(0, 0, 0, 0.18);
 
   --over: rgba(0, 0, 0, 0.08);
   --over-press: rgba(0, 0, 0, 0.18);
 
-  /* Classic is square. */
+  --r-sheet: 0px;
   --r-card: 0px;
   --r-field: 0px;
   --r-pill: 0px;
+
+  --shadow-card: none;
+  --shadow-chrome: 0 2px 10px rgba(0, 0, 0, 0.06);
 
   --bad: #b91c1c;
   --bad-fill: rgba(185, 28, 28, 0.10);
 
   color-scheme: light;
 }
-
 
 * {
   box-sizing: border-box;
@@ -150,25 +243,26 @@ html,
 body {
   margin: 0;
   height: 100%;
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.48;
   background: var(--ground);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "cv05", "ss01";
+  font-optical-sizing: auto;
 }
 
 :where(button, input, select, textarea, a, [tabindex]):focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-/* The focus ring follows the control's shape: a circle round a radio button. */
 input[type="radio"] {
   border-radius: 50%;
 }
@@ -178,29 +272,37 @@ input[type="checkbox"] {
 }
 
 .app {
-  max-width: 760px;
+  max-width: 780px;
   min-height: 100vh;
   margin: 0 auto;
-  padding: 24px 24px 48px;
+  padding: 16px 24px 48px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
-/* Pairing centres in the window while it is the only panel on screen. */
+/* Pairing centres vertically while it is the only panel on screen. */
 #pair-panel {
   margin-block: auto;
 }
 
-/* ---- Header ---- */
+/* ---- Floating Liquid Glass header ---- */
 
 .app__header {
+  position: sticky;
+  top: 12px;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--box-line);
+  padding: 12px 16px;
+  border-radius: var(--r-card);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid var(--glass-line);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-chrome);
 }
 
 .brand {
@@ -212,9 +314,9 @@ input[type="checkbox"] {
 
 .brand__mark {
   flex: none;
-  width: 36px;
-  height: 36px;
-  display: block;   /* the icon SVG carries its own rounded tile */
+  width: 34px;
+  height: 34px;
+  display: block;
 }
 
 .brand__mark-swap {
@@ -223,7 +325,7 @@ input[type="checkbox"] {
 
 .brand__title {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -242,29 +344,31 @@ input[type="checkbox"] {
   flex: none;
 }
 
-/* Chips: 22px tall pills filled with chipFill, 11px label. */
+/* ---- Pills and chips ---- */
+
 .pill,
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 22px;
+  height: 24px;
   padding: 0 11px;
   border-radius: var(--r-pill);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
+  letter-spacing: 0.01em;
   white-space: nowrap;
-  color: var(--ink);
-  background: var(--chip-fill);
+  color: var(--status-ok);
+  background: var(--status-ok-fill);
   border: 0;
 }
 
 .pill::before {
   content: "";
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--status-ok);
   flex: none;
 }
 
@@ -275,7 +379,7 @@ input[type="checkbox"] {
 
 .pill--off::before {
   background: var(--ink-soft);
-  opacity: 0.55;
+  opacity: 0.6;
 }
 
 .pill--on::before {
@@ -284,18 +388,13 @@ input[type="checkbox"] {
 
 @keyframes breathe {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pill--on::before { animation: none; }
-  * { transition: none !important; }
+  50% { opacity: 0.35; }
 }
 
 .chip {
   font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
-  background: var(--box-fill);
+  background: var(--chip-fill);
 }
 
 .chip--low {
@@ -319,20 +418,25 @@ input[type="checkbox"] {
   background: transparent;
   color: var(--ink);
   cursor: pointer;
-  transition: background-color 120ms linear;
+  transition: background-color 140ms var(--ease-spring), transform 90ms ease-out;
 }
 
 .icon-btn:hover {
   background: var(--round-button);
 }
 
-/* ---- Panels: Streamline's cards ---- */
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+/* ---- Content panels (grouped surfaces, no glass) ---- */
 
 .panel {
   background: var(--card-fill);
   border: 1px solid var(--box-line);
   border-radius: var(--r-card);
   padding: 20px;
+  box-shadow: var(--shadow-card);
 }
 
 .panel[hidden] {
@@ -356,15 +460,16 @@ input[type="checkbox"] {
 
 .panel__title {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
 }
 
 .panel__hint {
-  margin: 6px 0 0;
+  margin: 5px 0 0;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--ink-soft);
   max-width: 62ch;
 }
@@ -376,14 +481,14 @@ input[type="checkbox"] {
   max-width: none;
 }
 
-/* ---- Buttons: Btn.qml — pill, 40 tall, ink fill, DemiBold ---- */
+/* ---- Buttons: instant pointer-down feedback ---- */
 
 .btn {
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
-  height: 40px;
-  padding: 0 18px;
+  height: 36px;
+  padding: 0 16px;
   border-radius: var(--r-pill);
   border: 0;
   background: var(--round-button);
@@ -392,40 +497,32 @@ input[type="checkbox"] {
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  transition: box-shadow 120ms linear;
+  justify-content: center;
+  transition: box-shadow 140ms ease, transform 90ms ease-out, opacity 140ms ease;
 }
 
-/* Classic has no round-button fill, so a secondary button is outlined. */
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="midnight"]) .btn {
-    font-weight: 400;
-    border: 1px solid var(--ink);
-  }
-}
-
-/* The same, when Classic is chosen in Settings. */
 :root[data-theme="classic"] .btn {
-  font-weight: 400;
+  font-weight: 500;
   border: 1px solid var(--ink);
 }
-
 
 .btn:hover:not(:disabled) {
   box-shadow: inset 0 0 0 999px var(--over);
 }
 
 .btn:active:not(:disabled) {
+  transform: scale(0.97);
   box-shadow: inset 0 0 0 999px var(--over-press);
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
 .btn--primary {
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--accent-fill);
+  color: var(--on-accent);
   border: 0;
 }
 
@@ -434,43 +531,38 @@ input[type="checkbox"] {
 }
 
 .btn--primary:active:not(:disabled) {
-  box-shadow: inset 0 0 0 999px rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 0 999px rgba(0, 0, 0, 0.14);
 }
 
 .btn--small {
-  height: 28px;
+  height: 30px;
   padding: 0 12px;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
-/* ---- Field.qml: 44 tall, radius 10, field fill, 14px padding ---- */
+/* ---- Inputs ---- */
 
-.search {
-  font: inherit;
-  font-size: 14px;
-  height: 44px;
-  padding: 0 14px;
-  min-width: 0;
-  width: 210px;
-  max-width: 100%;
-  border-radius: var(--r-field);
-  border: 1px solid var(--box-line);
-  background: var(--field);
-  color: var(--ink);
-}
-
-/* Same field look as .search, full width (settings). */
+.search,
 .text-input {
   font: inherit;
   font-size: 14px;
-  height: 44px;
-  padding: 0 14px;
-  width: 100%;
-  box-sizing: border-box;
+  height: 38px;
+  padding: 0 13px;
   border-radius: var(--r-field);
   border: 1px solid var(--box-line);
   background: var(--field);
   color: var(--ink);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.search {
+  min-width: 0;
+  width: 220px;
+  max-width: 100%;
+}
+
+.text-input {
+  width: 100%;
 }
 
 .text-input::placeholder,
@@ -481,8 +573,8 @@ input[type="checkbox"] {
 .text-input:focus-visible,
 .search:focus-visible {
   outline: none;
-  border-color: color-mix(in srgb, var(--ink) 60%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 60%, transparent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* ---- Fatal banner ---- */
@@ -493,11 +585,75 @@ input[type="checkbox"] {
   font-size: 13px;
   color: var(--bad);
   background: var(--bad-fill);
-  border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bad) 36%, transparent);
 }
 
 .banner[hidden] {
   display: none;
+}
+
+/* ---- Saved phones ---- */
+
+.saved-devices {
+  margin-bottom: 20px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--box-line);
+}
+
+.saved-devices[hidden] {
+  display: none;
+}
+
+.saved-devices__list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saved-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-field);
+  background: var(--box-fill);
+  border: 1px solid var(--box-line);
+  flex-wrap: wrap;
+}
+
+.saved-device__info {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.saved-device__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.saved-device__name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.saved-device__meta {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.saved-device__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* ---- Pairing ---- */
@@ -516,10 +672,11 @@ input[type="checkbox"] {
   height: 190px;
   display: grid;
   place-items: center;
-  padding: 13px;
-  border-radius: var(--r-card);
+  padding: 12px;
+  border-radius: var(--r-field);
   background: #ffffff;
   border: 1px solid var(--box-line);
+  box-shadow: var(--shadow-card);
 }
 
 .pair__qr svg {
@@ -546,28 +703,28 @@ input[type="checkbox"] {
   counter-reset: step;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 12px;
 }
 
 .pair__steps li {
   counter-increment: step;
   position: relative;
-  padding-left: 32px;
+  padding-left: 34px;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.48;
 }
 
 .pair__steps li::before {
   content: counter(step);
   position: absolute;
   left: 0;
-  top: 0;
+  top: 1px;
   width: 22px;
   height: 22px;
   display: grid;
   place-items: center;
   border-radius: var(--r-pill);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -618,8 +775,9 @@ input[type="checkbox"] {
 }
 
 .apps__group {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--ink-soft);
   margin: 14px 0 8px;
 }
@@ -641,27 +799,31 @@ input[type="checkbox"] {
   align-items: center;
   gap: 8px;
   padding: 12px 5px 10px;
-  border-radius: var(--r-card);
+  border-radius: var(--r-field);
   border: 0;
   background: transparent;
   color: var(--ink);
   cursor: pointer;
   min-width: 0;
-  transition: background-color 120ms linear;
+  transition: background-color 140ms ease, transform 90ms ease-out;
 }
 
 .tile:hover:not(:disabled) {
   background: var(--hi-hover);
 }
 
+.tile:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
 .tile:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
 .tile__icon {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
   object-fit: cover;
 }
@@ -690,7 +852,7 @@ input[type="checkbox"] {
 
 .transfers {
   list-style: none;
-  margin: 16px 0 0;
+  margin: 14px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -714,15 +876,15 @@ input[type="checkbox"] {
 
 .transfer__dir {
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--r-pill);
   display: grid;
   place-items: center;
   font-weight: 600;
   font-size: 13px;
-  background: var(--chip-fill);
-  color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .transfer[data-state="failed"] .transfer__dir {
@@ -742,13 +904,14 @@ input[type="checkbox"] {
 
 .transfer__name {
   font-size: 14px;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .transfer__state {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
   margin-top: 1px;
@@ -771,7 +934,7 @@ input[type="checkbox"] {
   width: 0;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 160ms linear;
+  transition: width 220ms var(--ease-spring);
 }
 
 .transfer__cancel {
@@ -786,7 +949,7 @@ input[type="checkbox"] {
 
 .notifs {
   list-style: none;
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -810,7 +973,7 @@ input[type="checkbox"] {
 }
 
 .notif__app {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-soft);
   overflow: hidden;
@@ -819,7 +982,7 @@ input[type="checkbox"] {
 }
 
 .notif__time {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
   flex: none;
@@ -839,15 +1002,18 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
-/* ---- Dialogs: surface, radius 14 ---- */
+/* ---- Dialogs: Apple sheet material + spring entrance ---- */
 
 .dialog {
   padding: 0;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--r-card);
+  border: 0.5px solid var(--glass-line);
+  border-radius: var(--r-sheet);
   background: var(--surface);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
   color: var(--ink);
-  max-width: 470px;
+  box-shadow: var(--shadow-chrome);
+  max-width: 480px;
   width: calc(100vw - 40px);
   max-height: calc(100vh - 32px);
 }
@@ -855,10 +1021,24 @@ input[type="checkbox"] {
 .dialog[open] {
   display: flex;
   flex-direction: column;
+  animation: sheetIn 300ms var(--ease-spring);
+}
+
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .dialog::backdrop {
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.48);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 
 .dialog__body {
@@ -873,9 +1053,9 @@ input[type="checkbox"] {
 
 .dialog__title {
   margin: 0;
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .field {
@@ -884,13 +1064,15 @@ input[type="checkbox"] {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .field__label {
   padding: 0;
-  font-size: 11px;
+  margin-bottom: 2px;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--ink-soft);
 }
 
@@ -900,10 +1082,10 @@ input[type="checkbox"] {
   gap: 10px;
   font-size: 14px;
   line-height: 1.45;
-  padding: 8px 10px;
+  padding: 9px 11px;
   border-radius: var(--r-field);
   cursor: pointer;
-  transition: background-color 120ms linear;
+  transition: background-color 120ms ease;
 }
 
 .choice:hover {
@@ -911,7 +1093,7 @@ input[type="checkbox"] {
 }
 
 .choice input {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
   accent-color: var(--accent);
   flex: none;
 }
@@ -942,21 +1124,25 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
-/* ---- Toast: the glass bar ---- */
+/* ---- Toast: Liquid Glass pill ---- */
 
 .toast {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  z-index: 30;
   transform: translateX(-50%);
   max-width: min(440px, calc(100vw - 32px));
   padding: 10px 18px;
   border-radius: var(--r-pill);
   font-size: 13px;
+  font-weight: 500;
   color: var(--ink);
   background: var(--glass);
-  border: 1px solid var(--glass-line);
-  backdrop-filter: blur(12px);
+  border: 0.5px solid var(--glass-line);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-chrome);
   text-align: center;
 }
 
@@ -974,11 +1160,13 @@ input[type="checkbox"] {
 .drop {
   position: fixed;
   inset: 0;
+  z-index: 40;
   display: grid;
   place-items: center;
   padding: 28px;
   background: color-mix(in srgb, var(--ground) 72%, transparent);
-  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 
 .drop[hidden] {
@@ -987,10 +1175,11 @@ input[type="checkbox"] {
 
 .drop__box {
   padding: 32px 44px;
-  border-radius: var(--r-card);
+  border-radius: var(--r-sheet);
   text-align: center;
-  background: var(--surface);
-  border: 2px dashed var(--ink);
+  background: var(--card-fill);
+  border: 2px dashed var(--accent);
+  box-shadow: var(--shadow-chrome);
 }
 
 .drop--off .drop__box {
@@ -1000,7 +1189,7 @@ input[type="checkbox"] {
 .drop__title {
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .drop__sub {
@@ -1009,10 +1198,33 @@ input[type="checkbox"] {
   margin-top: 5px;
 }
 
-/* ---- Narrow windows (the minimum is 720x480) ---- */
+/* ---- Accessibility: reduced motion, transparency, high contrast ---- */
+
+@media (prefers-reduced-motion: reduce) {
+  .pill--on::before { animation: none; }
+  .dialog[open] { animation: none; }
+  *, *::before, *::after {
+    transition: opacity 150ms ease !important;
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .app__header,
+  .dialog,
+  .toast {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--card-fill);
+    border-width: 1px;
+    border-color: var(--box-line);
+  }
+}
+
+/* ---- Narrow windows ---- */
 
 @media (max-width: 620px) {
-  .app { padding: 18px 16px 36px; }
+  .app { padding: 12px 16px 36px; }
   .panel { padding: 16px; }
   .pair { gap: 18px; }
   .pair__qr { width: 160px; height: 160px; }
@@ -1020,3 +1232,23 @@ input[type="checkbox"] {
   .apps__head { align-items: stretch; }
   .brand__sub { display: none; }
 }
+
+#pair-more > summary { cursor: pointer; }
+.saved-devices:not([hidden]) + #pair-more > summary {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 550;
+}
+.saved-device::before {
+  content: "";
+  width: 23px;
+  height: 40px;
+  border: 2px solid currentColor;
+  border-radius: 7px;
+  background: linear-gradient(currentColor, currentColor) center bottom 3px / 9px 2px no-repeat;
+  color: var(--ink-soft);
+}
+.saved-device__name { font-size: 16px; }
+#files-panel { order: 1; }
+#screen-panel { order: 2; }
+#notif-panel { order: 3; }

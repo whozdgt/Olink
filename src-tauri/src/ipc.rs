@@ -166,8 +166,11 @@ async fn handle(cmd: &str, args: &Value) -> Result<Value, String> {
         }
         "set_settings" => {
             // Typed: only the listed choices deserialize.
-            let settings: crate::settings::Settings = serde_json::from_value(args["settings"].clone())
+            let mut settings: crate::settings::Settings = serde_json::from_value(args["settings"].clone())
                 .map_err(|e| crate::i18n::t("error.invalid_settings", &[("detail", &e.to_string())]))?;
+            if settings.primary_device_id.is_none() {
+                settings.primary_device_id = crate::settings::get().primary_device_id;
+            }
             let start_on_login = settings.start_on_login;
             crate::settings::set(settings).map_err(|e| crate::i18n::t("error.save_settings", &[("error", &e.to_string())]))?;
             crate::desktop::refresh_tray();
@@ -194,6 +197,21 @@ async fn handle(cmd: &str, args: &Value) -> Result<Value, String> {
         }
         "cancel_transfer" => {
             crate::scp::pcsend::cancel(args["id"].as_str().unwrap_or_default()).map_err(s)?;
+            Ok(Value::Null)
+        }
+        "set_primary_device" => {
+            let id = args["deviceId"].as_str().unwrap_or_default();
+            crate::discovery::qr_probe::set_primary_device(id).map_err(s)?;
+            Ok(Value::Null)
+        }
+        "forget_device" => {
+            let id = args["deviceId"].as_str().unwrap_or_default();
+            crate::discovery::qr_probe::forget_device(id).map_err(s)?;
+            Ok(Value::Null)
+        }
+        "connect_device" => {
+            let id = args["deviceId"].as_str();
+            crate::discovery::qr_probe::connect_device(id).await.map_err(s)?;
             Ok(Value::Null)
         }
         other => Err(crate::i18n::t("error.unknown_request", &[("cmd", other)])),
