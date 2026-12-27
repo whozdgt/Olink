@@ -133,22 +133,12 @@ pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     else { None }
 }
 
+/// The clipboard as text, for sending to the phone. Nothing for a secret, nor
+/// for a picture alone: the phone's clipboard link carries only text (see
+/// `scp::pcclip`). Things copied as both (spreadsheet cells) go as text.
 pub fn read_clip(tool: &Tool) -> Option<Vec<u8>> {
-    let cmd = match tool {
-        Tool::Wl { paste, .. } => paste.command(&["--list-types"]),
-        Tool::Xclip(x) => x.command(&["-selection", "clipboard", "-o", "-t", "TARGETS"]),
-    };
-    let (status, types) = run(cmd)?;
-    let types = String::from_utf8(types).ok()?;
-    if !status.success() || types.lines().any(|t| t.trim() == SECRET_HINT) { return None; }
-    for mime in ["image/png", "image/jpeg", "image/webp"] {
-        if !types.lines().any(|t| t.trim() == mime) { continue; }
-        let cmd = match tool {
-            Tool::Wl { paste, .. } => paste.command(&["-n", "-t", mime]),
-            Tool::Xclip(x) => x.command(&["-selection", "clipboard", "-o", "-t", mime]),
-        };
-        let (status, data) = run(cmd)?;
-        return (status.success() && image_type(&data) == Some(mime)).then_some(data);
+    if is_secret(tool) {
+        return None;
     }
     read(tool).map(String::into_bytes)
 }
@@ -440,6 +430,16 @@ mod tests {
         let dir = scratch("read-large");
         let x = Tool::Xclip(fake(&dir, "xclip", "head -c 1000000 /dev/zero | tr '\\0' a"));
         assert_eq!(read(&x).map(|s| s.len()), Some(1_000_000));
+    }
+
+    #[test]
+    fn pictures_are_not_sent_but_their_text_is() {
+        let dir = scratch("read-clip");
+        // Spreadsheet cells: offered as a picture and as text.
+        let cells = "case \"$*\" in *TARGETS*) printf 'image/png\\nUTF8_STRING\\n';; *image*) printf PNG;; *) printf 'a\\tb';; esac";
+        assert_eq!(read_clip(&Tool::Xclip(fake(&dir, "cells", cells))).as_deref(), Some(&b"a\tb"[..]));
+        let picture = "case \"$*\" in *TARGETS*) printf 'image/png\\n';; *image*) printf PNG;; *) exit 1;; esac";
+        assert_eq!(read_clip(&Tool::Xclip(fake(&dir, "picture", picture))), None);
     }
 
     #[test]

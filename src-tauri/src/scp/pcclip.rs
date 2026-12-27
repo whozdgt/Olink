@@ -279,17 +279,21 @@ pub fn icdf_head(stream: u16) -> Vec<u8> {
     icdf::frame(stream, icdf::CMD_HEAD, &p)
 }
 
-/// Inline ClipData. Text is the default proto3 feature (zero).
-pub fn clip_data_proto(data: &[u8]) -> Vec<u8> {
+/// `ClipData { data = 1; feature = 2; uri_raw_info = 3 }` with plain text.
+///
+/// `feature` stays 0. 1 doesn't mean "picture": it tells the phone that `data`
+/// is a marshalled Android `ClipData` parcel (`ClipBoardServiceManager.
+/// processCompleteClipData`), with any pictures left behind as URIs to fetch
+/// over `app:clipboardfileservice`. That is how phone and tablet share them;
+/// to a PC the phone itself only ever sends text.
+pub fn clip_data_proto(text: &[u8]) -> Vec<u8> {
     use prost::Message;
     #[derive(Clone, PartialEq, Message)]
     struct ClipData {
-        #[prost(bytes, tag="1")]
+        #[prost(bytes, tag = "1")]
         data: Vec<u8>,
-        #[prost(int32, tag="2")]
-        feature: i32,
     }
-    ClipData { data: data.to_vec(), feature: i32::from(clipboard::image_type(data).is_some()) }.encode_to_vec()
+    ClipData { data: text.to_vec() }.encode_to_vec()
 }
 
 /// Relay list telling the phone the PC has clipboard data (mirror of its Init).
