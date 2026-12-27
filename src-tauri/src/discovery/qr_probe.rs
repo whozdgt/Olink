@@ -1273,7 +1273,7 @@ struct Backlog {
     over: bool,
 }
 
-static BACKLOG: Mutex<Backlog> = Mutex::new(Backlog::new());
+static BACKLOG: std::sync::Mutex<Backlog> = std::sync::Mutex::new(Backlog::new());
 
 impl Backlog {
     /// The burst starts within this long of asking…
