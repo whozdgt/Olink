@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio_tungstenite::tungstenite::Message;
 
+use super::layout::{folder_path, has_listed_files, Layout, Offered};
 use crate::protocol::messages::{DownloadFileInfo, Envelope, EnvelopeKind, TaskName};
 
 #[derive(Clone, Debug)]
@@ -266,25 +267,38 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                     done,
                 };
                 crate::events::emit(transfer(crate::events::TransferState::Receiving, offered.clone(), 0));
-                for f in &offer.files {
-                    if f.is_folder {
+                let entries: Vec<Offered> =
+                    offer.files.iter().map(|f| Offered { name: &f.name, path: &f.file_path, is_folder: f.is_folder }).collect();
+                let mut layout = Layout::new(&dir);
+                println!(
+                    "     {} folder(s) listed, {} file(s) belong in a folder",
+                    entries.iter().filter(|e| e.is_folder).count(),
+                    (0..entries.len()).filter(|&i| !entries[i].is_folder && !folder_path(&offer.file_name, &entries, i).is_empty()).count()
+                );
+                for (i, f) in offer.files.iter().enumerate() {
+                    // A folder whose files are listed too comes in with them.
+                    if f.is_folder && has_listed_files(&entries, i) {
                         continue;
                     }
+                    let folder = if f.is_folder { super::icdf::clean_name(&f.name) } else { folder_path(&offer.file_name, &entries, i) };
                     let path = format!("/download?taskId={}&fileId={}", offer.task_id, urlencoding::encode(&f.file_id));
                     // taskId comes from the phone: never let it shape the path.
                     let safe_id: String = offer.task_id.chars().filter(|c| c.is_ascii_alphanumeric()).take(64).collect();
                     let part = dir.join(format!(".{safe_id}.part"));
                     let res = async {
-                        let (n, is_zip) = https_get_to_file(info, ip, port, &path, &part).await?;
-                        if is_zip {
-                            let saved = extract_zip(&part, &dir)?;
-                            let _ = std::fs::remove_file(&part);
-                            anyhow::Ok(saved)
-                        } else {
-                            let target = super::icdf::target_path(&dir, &f.name);
-                            std::fs::rename(&part, &target)?;
-                            anyhow::Ok(vec![(target, n)])
-                        }
+                        let (n, body) = https_get_to_file(info, ip, port, &path, &part).await?;
+                        let saved = match body {
+                            Body::Zip => extract_zip(&part, &mut layout, &folder, f.is_folder)?,
+                            Body::Folder => extract_folder_stream(&part, &mut layout, &folder)?,
+                            Body::File => {
+                                anyhow::ensure!(!f.is_folder, "the phone sent a folder in an unknown form");
+                                let target = layout.place(&within(&folder, &super::icdf::clean_name(&f.name), false))?;
+                                std::fs::rename(&part, &target)?;
+                                vec![(target, n)]
+                            }
+                        };
+                        let _ = std::fs::remove_file(&part);
+                        anyhow::Ok(saved)
                     }
                     .await;
                     match res {
@@ -431,22 +445,39 @@ async fn https_get_bytes(info: &OshareInfo, ip: &str, port: u16, path: &str) -> 
     Ok(out)
 }
 
-/// Returns (bytes, served-as-zip). The phone serves /download as a zip archive.
-async fn https_get_to_file(info: &OshareInfo, ip: &str, port: u16, path: &str, target: &std::path::Path) -> anyhow::Result<(u64, bool)> {
+/// What a /download response holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Body {
+    File,
+    Zip,
+    /// A whole folder (see `pcsend::serve_folder` for the format).
+    Folder,
+}
+
+/// Returns (bytes, what they are). The phone serves files as a zip archive.
+async fn https_get_to_file(info: &OshareInfo, ip: &str, port: u16, path: &str, target: &std::path::Path) -> anyhow::Result<(u64, Body)> {
     let (_, headers, mut r) = https_request(info, ip, port, path).await?;
-    let is_zip = headers.iter().any(|(k, v)| k == "content-type" && v.contains("zip"));
+    let has = |key: &str, what: &str| headers.iter().any(|(k, v)| k == key && v.contains(what));
+    let body = if has("oshare-transfer-type", "folder-stream") {
+        Body::Folder
+    } else if has("content-type", "zip") {
+        Body::Zip
+    } else {
+        Body::File
+    };
     let _ = tokio::fs::remove_file(target).await; // stale .part (or a planted symlink)
     let f = tokio::fs::OpenOptions::new().write(true).create_new(true).open(target).await?;
     let mut f = tokio::io::BufWriter::with_capacity(512 * 1024, f);
     let n = copy_body(&mut r, &headers, &mut f, None).await?;
-    Ok((n, is_zip))
+    Ok((n, body))
 }
 
 /// Unpack the phone's download zip: local-file entries, stored (0) or deflated
 /// (8), sizes in the local header (no data descriptors seen). The extra field
 /// carries JSON like {"fileId":"…"}, which strict zip readers reject, so we
-/// parse the local headers ourselves. Returns the saved files.
-pub fn extract_zip(zip: &std::path::Path, dir: &std::path::Path) -> anyhow::Result<Vec<(std::path::PathBuf, u64)>> {
+/// parse the local headers ourselves. `folder` is the folder the files belong
+/// in ("" for none); `whole`: the zip is that folder. Returns the saved files.
+pub fn extract_zip(zip: &std::path::Path, layout: &mut Layout, folder: &str, whole: bool) -> anyhow::Result<Vec<(std::path::PathBuf, u64)>> {
     use std::io::{Read, Seek, SeekFrom, Write};
     let mut f = std::fs::File::open(zip)?;
     let mut out = vec![];
@@ -468,7 +499,7 @@ pub fn extract_zip(zip: &std::path::Path, dir: &std::path::Path) -> anyhow::Resu
             f.seek(SeekFrom::Start(data_start + csize))?;
             continue;
         }
-        let target = super::icdf::target_path(dir, &name);
+        let target = layout.place(&within(folder, &name, whole))?;
         let mut w = std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
         let limited = (&mut f).take(csize);
         let n = match method {
@@ -483,6 +514,56 @@ pub fn extract_zip(zip: &std::path::Path, dir: &std::path::Path) -> anyhow::Resu
         out.push((target, n));
     }
     anyhow::ensure!(!out.is_empty(), "no files in zip");
+    Ok(out)
+}
+
+/// Where the zip entry `name` goes, given the folder it belongs in.
+fn within(folder: &str, name: &str, whole: bool) -> String {
+    if folder.is_empty() || name.strip_prefix(folder).is_some_and(|r| r.starts_with('/')) {
+        name.to_string()
+    } else if whole {
+        format!("{folder}/{name}")
+    } else {
+        format!("{folder}/{}", super::icdf::clean_name(name))
+    }
+}
+
+/// Unpack a downloaded "folder-stream" (`pcsend::serve_folder` has the format)
+/// into `folder`.
+fn extract_folder_stream(stream: &std::path::Path, layout: &mut Layout, folder: &str) -> anyhow::Result<Vec<(std::path::PathBuf, u64)>> {
+    use std::io::Read;
+    let mut r = std::io::BufReader::new(std::fs::File::open(stream)?);
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len)?;
+    let len = u32::from_le_bytes(len);
+    anyhow::ensure!(len <= 32 << 20, "the folder's file list is too long");
+    let mut manifest = vec![0; len as usize];
+    r.read_exact(&mut manifest)?;
+    let manifest: Value = serde_json::from_slice(&manifest)?;
+    let mut files = std::collections::HashMap::new();
+    layout.make_folder(folder)?;
+    for e in manifest["entries"].as_array().into_iter().flatten() {
+        let path = e["p"].as_str().unwrap_or_default();
+        // Never follow a path out of the folder.
+        anyhow::ensure!(!path.split(['/', '\\']).any(|p| p == ".."), "bad path in the folder's file list");
+        let rel = format!("{folder}/{path}");
+        if e["t"] == 0 {
+            layout.make_folder(&rel)?;
+        } else {
+            files.insert(e["fileIndex"].as_u64().unwrap_or(u64::MAX), (rel, e["s"].as_u64().unwrap_or(0)));
+        }
+    }
+    let mut out = vec![];
+    while !files.is_empty() {
+        let mut index = [0u8; 8];
+        r.read_exact(&mut index)?;
+        let (rel, size) = files.remove(&u64::from_le_bytes(index)).ok_or_else(|| anyhow::anyhow!("unexpected file in the folder"))?;
+        let target = layout.place(&rel)?;
+        let mut w = std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
+        let n = std::io::copy(&mut (&mut r).take(size), &mut w)?;
+        anyhow::ensure!(n == size, "{rel}: got {n} of {size} bytes");
+        out.push((target, n));
+    }
     Ok(out)
 }
 
@@ -508,10 +589,43 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let zp = dir.join("t.zip");
         std::fs::write(&zp, &z).unwrap();
-        let saved = extract_zip(&zp, &dir).unwrap();
+        let saved = extract_zip(&zp, &mut Layout::new(&dir), "", false).unwrap();
         assert_eq!(saved.len(), 1);
         assert_eq!(std::fs::read(&saved[0].0).unwrap(), b"hi");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn folder_stream_becomes_a_folder() {
+        let dir = std::env::temp_dir().join(format!("oshare-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let build = |path: &str| {
+            let m = json!({"entries": [{"t": 0, "p": "sub", "s": 0}, {"t": 1, "p": path, "s": 2, "fileIndex": 0}, {"t": 1, "p": "a.txt", "s": 1, "fileIndex": 1}]}).to_string();
+            let mut b = (m.len() as u32).to_le_bytes().to_vec();
+            b.extend_from_slice(m.as_bytes());
+            b.extend_from_slice(&0u64.to_le_bytes());
+            b.extend_from_slice(b"hi");
+            b.extend_from_slice(&1u64.to_le_bytes());
+            b.extend_from_slice(b"A");
+            b
+        };
+        let raw = dir.join("stream");
+        std::fs::write(&raw, build("sub/b.txt")).unwrap();
+        assert_eq!(extract_folder_stream(&raw, &mut Layout::new(&dir), "Trip").unwrap().len(), 2);
+        assert_eq!(std::fs::read(dir.join("Trip/sub/b.txt")).unwrap(), b"hi");
+        assert_eq!(std::fs::read(dir.join("Trip/a.txt")).unwrap(), b"A");
+        std::fs::write(&raw, build("../../b.txt")).unwrap();
+        assert!(extract_folder_stream(&raw, &mut Layout::new(&dir), "Trip").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn zip_entries_go_into_their_folder() {
+        assert_eq!(within("", "a.txt", false), "a.txt");
+        assert_eq!(within("Trip/day 1", "a.txt", false), "Trip/day 1/a.txt");
+        assert_eq!(within("Trip", "Trip/x/a.txt", true), "Trip/x/a.txt");
+        assert_eq!(within("Trip", "x/a.txt", true), "Trip/x/a.txt");
     }
 
     #[tokio::test]

@@ -7,8 +7,9 @@
 //!
 //! * One request at a time; others are refused while one is open.
 //! * No prompts while a phone is connected (the QR isn't even shown then).
-//! * An address that was refused (or timed out) gets no new prompt for a
-//!   while, so nobody can flood the user with requests.
+//! * An address that was refused gets no new prompt for a while, and neither
+//!   does one whose prompts keep going unanswered, so nobody can flood the
+//!   user with requests. Missing one prompt doesn't lock a phone out.
 //! * In the app the question is a dialog ([`answer`] is the reply); in the
 //!   CLI (`net-probe pair`) it's asked on the terminal.
 
@@ -31,7 +32,41 @@ static PENDING_EVENT: Mutex<Option<Event>> = Mutex::new(None);
 pub fn pending_event() -> Option<Event> {
     PENDING_EVENT.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
-static BLOCKED: Mutex<Option<HashMap<IpAddr, Instant>>> = Mutex::new(None);
+/// Unanswered prompts in a row before an address is ignored for a while.
+const MAX_UNANSWERED: u32 = 3;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Reply {
+    Allow,
+    Deny,
+    NoAnswer,
+}
+
+/// Addresses that were refused or didn't get an answer.
+#[derive(Default)]
+struct Refusals(HashMap<IpAddr, (Instant, u32)>);
+
+impl Refusals {
+    fn blocked(&mut self, ip: IpAddr) -> bool {
+        self.0.retain(|_, (t, _)| t.elapsed() < BLOCK_FOR);
+        self.0.get(&ip).is_some_and(|(_, n)| *n >= MAX_UNANSWERED)
+    }
+
+    fn note(&mut self, ip: IpAddr, reply: Reply) {
+        let before = self.0.get(&ip).map_or(0, |(_, n)| *n);
+        let n = match reply {
+            Reply::Allow => {
+                self.0.remove(&ip);
+                return;
+            }
+            Reply::Deny => MAX_UNANSWERED,
+            Reply::NoAnswer => before + 1,
+        };
+        self.0.insert(ip, (Instant::now(), n));
+    }
+}
+
+static REFUSALS: Mutex<Option<Refusals>> = Mutex::new(None);
 
 /// A phone-supplied label, safe and short enough to show.
 fn label(s: &str) -> String {
@@ -46,30 +81,26 @@ pub async fn ask_pairing(name: &str, model: &str, ip: IpAddr) -> bool {
         println!("  ✗ pairing request from {ip} while a phone is connected; refused");
         return false;
     }
-    {
-        let mut g = BLOCKED.lock().unwrap_or_else(|p| p.into_inner());
-        let blocked = g.get_or_insert_with(HashMap::new);
-        blocked.retain(|_, t| t.elapsed() < BLOCK_FOR);
-        if blocked.contains_key(&ip) {
-            println!("  ✗ pairing request from {ip} refused (recently denied)");
-            return false;
-        }
+    if REFUSALS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(Refusals::default).blocked(ip) {
+        println!("  ✗ pairing request from {ip} refused (recently denied, or not answered several times)");
+        return false;
     }
-    let allowed = if crate::events::has_sink() { ask_in_app(&name, &model, ip).await } else { ask_on_terminal(&name, &model, ip).await };
-    if !allowed {
-        BLOCKED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(ip, Instant::now());
+    let reply = if crate::events::has_sink() { ask_in_app(&name, &model, ip).await } else { ask_on_terminal(&name, &model, ip).await };
+    if let Some(reply) = reply {
+        REFUSALS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(Refusals::default).note(ip, reply);
     }
-    allowed
+    reply == Some(Reply::Allow)
 }
 
-async fn ask_in_app(name: &str, model: &str, ip: IpAddr) -> bool {
+/// None: not asked, another question was open.
+async fn ask_in_app(name: &str, model: &str, ip: IpAddr) -> Option<Reply> {
     let id = format!("{:016x}", rand::random::<u64>());
     let (tx, rx) = tokio::sync::oneshot::channel();
     {
         let mut g = PENDING.lock().unwrap_or_else(|p| p.into_inner());
         if g.is_some() {
             println!("  ✗ pairing request from {ip} while another is open; refused");
-            return false;
+            return None;
         }
         *g = Some((id.clone(), tx));
     }
@@ -77,7 +108,11 @@ async fn ask_in_app(name: &str, model: &str, ip: IpAddr) -> bool {
     let ev = Event::PairRequest { id: id.clone(), name: name.to_string(), model: model.to_string(), addr: ip.to_string() };
     *PENDING_EVENT.lock().unwrap_or_else(|p| p.into_inner()) = Some(ev.clone());
     emit(ev);
-    let allowed = matches!(tokio::time::timeout(ANSWER_WITHIN, rx).await, Ok(Ok(true)));
+    let reply = match tokio::time::timeout(ANSWER_WITHIN, rx).await {
+        Ok(Ok(true)) => Reply::Allow,
+        Ok(Ok(false)) => Reply::Deny,
+        _ => Reply::NoAnswer,
+    };
     *PENDING_EVENT.lock().unwrap_or_else(|p| p.into_inner()) = None;
     {
         let mut g = PENDING.lock().unwrap_or_else(|p| p.into_inner());
@@ -85,8 +120,8 @@ async fn ask_in_app(name: &str, model: &str, ip: IpAddr) -> bool {
             *g = None;
         }
     }
-    emit(Event::PairRequestDone { id, allowed });
-    allowed
+    emit(Event::PairRequestDone { id, allowed: reply == Reply::Allow });
+    Some(reply)
 }
 
 /// The user's answer from the app's dialog.
@@ -122,7 +157,7 @@ fn stdin_lines() -> &'static Mutex<tokio::sync::mpsc::UnboundedReceiver<String>>
     })
 }
 
-async fn ask_on_terminal(name: &str, model: &str, ip: IpAddr) -> bool {
+async fn ask_on_terminal(name: &str, model: &str, ip: IpAddr) -> Option<Reply> {
     println!("\n  ? Allow {name:?} ({model}, {ip}) to pair with this PC? Only if you just scanned the QR.");
     println!("    Type y and Enter within {} s:", ANSWER_WITHIN.as_secs());
     let lines = stdin_lines();
@@ -138,7 +173,11 @@ async fn ask_on_terminal(name: &str, model: &str, ip: IpAddr) -> bool {
         }
     })
     .await;
-    matches!(answer.as_deref().map(str::trim), Ok("y" | "Y" | "yes"))
+    Some(match answer.as_deref().map(str::trim) {
+        Ok("y" | "Y" | "yes") => Reply::Allow,
+        Ok(_) => Reply::Deny,
+        Err(_) => Reply::NoAnswer,
+    })
 }
 
 #[cfg(test)]
@@ -149,6 +188,21 @@ mod tests {
     fn labels_are_cleaned() {
         assert_eq!(label("Find X9\u{202e} Ultra\x1b[31m"), "Find X9 Ultra[31m");
         assert_eq!(label(&"x".repeat(200)).len(), 64);
+    }
+
+    #[test]
+    fn a_missed_prompt_does_not_lock_the_phone_out() {
+        let ip: IpAddr = "192.168.1.20".parse().unwrap();
+        let mut r = Refusals::default();
+        r.note(ip, Reply::NoAnswer);
+        assert!(!r.blocked(ip));
+        r.note(ip, Reply::NoAnswer);
+        r.note(ip, Reply::NoAnswer);
+        assert!(r.blocked(ip), "ignored several times in a row");
+        r.note(ip, Reply::Allow);
+        assert!(!r.blocked(ip));
+        r.note(ip, Reply::Deny);
+        assert!(r.blocked(ip), "an explicit no counts at once");
     }
 
     #[test]

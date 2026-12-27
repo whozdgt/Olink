@@ -963,7 +963,7 @@ mod tests {
         std::fs::write(&zp, zip_bytes(&f)).unwrap();
         let out_dir = dir.join("out");
         std::fs::create_dir_all(&out_dir).unwrap();
-        let out = super::super::oshare::extract_zip(&zp, &out_dir).unwrap();
+        let out = super::super::oshare::extract_zip(&zp, &mut super::super::layout::Layout::new(&out_dir), "", false).unwrap();
         assert_eq!(out.len(), 1);
         assert_eq!(std::fs::read(&out[0].0).unwrap(), b"hello phone");
         std::fs::remove_dir_all(&dir).ok();

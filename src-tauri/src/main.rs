@@ -256,6 +256,9 @@ fn run_window() {
             let (on_event, on_focus, on_closed) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
             let connected = tauri::async_runtime::block_on(ipc::connect(
                 move |ev| {
+                    if ev["kind"] == "pair_request" {
+                        let _ = on_event.run_on_main_thread(commands::close_picker);
+                    }
                     let _ = on_event.emit("phone", ev);
                 },
                 move || {

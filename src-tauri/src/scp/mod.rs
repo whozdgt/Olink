@@ -7,6 +7,7 @@
 pub mod dbr;
 pub mod epi;
 pub mod icdf;
+pub mod layout;
 pub mod oshare;
 pub mod castrx;
 pub mod uibc;

@@ -35,6 +35,8 @@ static NEXT_CONN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 static ACTIVE_CONN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static ACTIVE_CONN_CANCEL: std::sync::Mutex<Option<tokio::sync::watch::Sender<bool>>> = std::sync::Mutex::new(None);
 static RECONNECT_WAKE: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
+/// The user pressed Connect: an automatic attempt still waiting makes way.
+static MANUAL_CONNECT: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
 static ANNOUNCE_WAKE: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
 
 struct ShutdownGuard(Option<tokio::sync::watch::Sender<bool>>);
@@ -210,6 +212,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                 let Some(id) = crate::settings::get().primary_device_id else { continue };
                 tokio::select! {
                     _ = stop.changed() => break,
+                    _ = MANUAL_CONNECT.notified() => { delay = 2; asked = true; }
                     // Every step inside has its own deadline.
                     result = connect_device(Some(&id)) => match result {
                         Ok(()) => { delay = 2; asked = true; }
@@ -471,6 +474,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                         }
                                         ACTIVE_CONN_ID.store(conn_id, std::sync::atomic::Ordering::SeqCst);
                                         conn.up = true;
+                                        *BACKLOG.lock().unwrap_or_else(|p| p.into_inner()) = Backlog::new();
                                         crate::events::emit(crate::events::Event::Connected { peer: conn.peer.clone() });
                                         // The app's "Start screen cast" button goes through the same path.
                                         *CAST_REQ.lock().unwrap() = cast_mirror_tx.clone();
@@ -675,6 +679,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                         let ip = cached_ip();
                                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
                                         if ev == CastEv::Notifications {
+                                            BACKLOG.lock().unwrap_or_else(|p| p.into_inner()).asked = Some(std::time::Instant::now());
                                             let p = serde_json::json!({"key": "HeySynergy_Notification_Add", "value": ""}).to_string();
                                             let payload = crate::scp::dbr::topic_data("Oplus_HeySynergy_PcConnect_SyncNotification_Subscriber", &p, now);
                                             match send_dbr(&mut s, c, &mut dbr_msg_id, phone_id, 82, payload).await {
@@ -1257,6 +1262,47 @@ fn parse_notification(payload: &str) -> Option<(String, String, String, String)>
     (!title.is_empty() || !text.is_empty()).then_some((app, title, text, s(&n["pkgName"])))
 }
 
+/// Tells new notifications from old ones. When it connects, the phone sends
+/// everything already in its notification shade in one go; that burst is
+/// skipped, and what comes after it is shown.
+struct Backlog {
+    /// When we asked for notifications on this connection.
+    asked: Option<std::time::Instant>,
+    /// The last one that belonged to the burst.
+    last: Option<std::time::Instant>,
+    over: bool,
+}
+
+static BACKLOG: Mutex<Backlog> = Mutex::new(Backlog::new());
+
+impl Backlog {
+    /// The burst starts within this long of asking…
+    const START: std::time::Duration = std::time::Duration::from_secs(4);
+    /// …ends at the first pause this long…
+    const PAUSE: std::time::Duration = std::time::Duration::from_secs(2);
+    /// …and never hides anything for longer than this.
+    const MAX: std::time::Duration = std::time::Duration::from_secs(20);
+
+    const fn new() -> Self {
+        Self { asked: None, last: None, over: false }
+    }
+
+    /// Whether a notification arriving `now` is a new one.
+    fn is_new(&mut self, now: std::time::Instant) -> bool {
+        if self.over {
+            return true;
+        }
+        let Some(asked) = self.asked else { return false };
+        let quiet = (asked + Self::START).max(self.last.map_or(asked, |l| l + Self::PAUSE));
+        if now >= quiet.min(asked + Self::MAX) {
+            self.over = true;
+            return true;
+        }
+        self.last = Some(now);
+        false
+    }
+}
+
 /// Pop the phone's notification up on the Linux desktop.
 fn show_desktop_notification(app: &str, title: &str, text: &str) {
     let summary = if title.is_empty() { app.to_string() } else { format!("{app}: {title}") };
@@ -1348,8 +1394,12 @@ async fn handle_databus(
                 }
             });
         }
-        show_desktop_notification(&app, &title, &body);
-        crate::events::emit(crate::events::Event::Notification { app, title, text: body });
+        if BACKLOG.lock().unwrap_or_else(|p| p.into_inner()).is_new(std::time::Instant::now()) {
+            show_desktop_notification(&app, &title, &body);
+            crate::events::emit(crate::events::Event::Notification { app, title, text: body });
+        } else {
+            println!("     (was already on the phone; not shown)");
+        }
     }
     if let Some((level, charging)) = parse_battery(&text) {
         println!("  ★ phone battery {level}%{}", if charging { " (charging)" } else { "" });
@@ -1823,6 +1873,14 @@ pub fn forget_device(device_id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Connect because the user asked to: takes over from an automatic attempt
+/// that is still waiting for an answer.
+pub async fn connect_now(device_id: Option<&str>) -> anyhow::Result<()> {
+    MANUAL_CONNECT.notify_waiters();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    connect_device(device_id).await
+}
+
 pub async fn connect_device(device_id: Option<&str>) -> anyhow::Result<()> {
     if crate::events::connected() { return Ok(()); }
     ANNOUNCE_WAKE.notify_one();
@@ -1935,6 +1993,24 @@ mod tests {
         }).await.unwrap();
         drop(client);
         task.await.unwrap();
+    }
+
+    #[test]
+    fn notifications_already_on_the_phone_are_skipped() {
+        let t0 = std::time::Instant::now();
+        let at = |ms: u64| t0 + std::time::Duration::from_millis(ms);
+        let mut b = Backlog::new();
+        assert!(!b.is_new(at(0)), "before we even asked");
+        b.asked = Some(at(100));
+        for ms in [500, 1500, 3000, 4500, 6000] {
+            assert!(!b.is_new(at(ms)), "still in the burst at {ms} ms");
+        }
+        assert!(b.is_new(at(8100)));
+        assert!(b.is_new(at(8200)), "and from then on");
+        // A phone that never pauses can't hide notifications for good.
+        let mut b = Backlog::new();
+        b.asked = Some(at(0));
+        assert!((0..30).any(|s| b.is_new(at(s * 1000))));
     }
 
     #[test]

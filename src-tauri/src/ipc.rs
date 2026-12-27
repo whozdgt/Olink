@@ -211,7 +211,7 @@ async fn handle(cmd: &str, args: &Value) -> Result<Value, String> {
         }
         "connect_device" => {
             let id = args["deviceId"].as_str();
-            crate::discovery::qr_probe::connect_device(id).await.map_err(s)?;
+            crate::discovery::qr_probe::connect_now(id).await.map_err(s)?;
             Ok(Value::Null)
         }
         other => Err(crate::i18n::t("error.unknown_request", &[("cmd", other)])),

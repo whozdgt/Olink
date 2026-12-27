@@ -238,11 +238,17 @@ fn is_invisible_format(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
-/// Safe file name from the phone's `info` path, de-duplicated in `dir`.
-pub fn target_path(dir: &std::path::Path, info: &str) -> std::path::PathBuf {
+/// A single safe file or folder name out of what the phone sent (the last
+/// part, if it's a path).
+pub fn clean_name(info: &str) -> String {
     let base = info.rsplit(['/', '\\']).next().unwrap_or("").trim();
     let base: String = base.chars().filter(|&c| !c.is_control() && c != '/' && c != '\\' && !is_invisible_format(c)).collect();
-    let base = if base.is_empty() || base == "." || base == ".." { "received-file".to_string() } else { base };
+    if base.is_empty() || base == "." || base == ".." { "received-file".to_string() } else { base }
+}
+
+/// Safe path for the phone's `info` path, de-duplicated in `dir`.
+pub fn target_path(dir: &std::path::Path, info: &str) -> std::path::PathBuf {
+    let base = clean_name(info);
     let mut p = dir.join(&base);
     let (stem, ext) = match base.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
