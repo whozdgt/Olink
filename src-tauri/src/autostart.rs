@@ -75,6 +75,9 @@ pub fn sync(enabled: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Let the systemd user unit handle login, if it's installed and this session
+/// would really start it. Not every desktop activates graphical-session.target
+/// (many window managers don't); there the XDG entry stays in charge.
 fn sync_systemd(enabled: bool) -> bool {
     let user_unit = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -86,9 +89,18 @@ fn sync_systemd(enabled: bool) -> bool {
     if !installed {
         return false;
     }
-    let action = if enabled { "enable" } else { "disable" };
+    if !enabled {
+        // Whatever the session, and the caller still removes the XDG entry.
+        systemctl(&["disable", "olink.service"]);
+        return false;
+    }
+    systemctl(&["is-active", "--quiet", "graphical-session.target"]) && systemctl(&["enable", "olink.service"])
+}
+
+fn systemctl(args: &[&str]) -> bool {
     std::process::Command::new("systemctl")
-        .args(["--user", action, "olink.service"])
+        .arg("--user")
+        .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

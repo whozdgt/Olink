@@ -535,22 +535,15 @@ $("open-settings").addEventListener("click", async () => {
   }
 });
 
-// Settings → Look: "system" leaves it to prefers-color-scheme; explicit themes
-// force data-theme (styles.css keys on <html data-theme>), header icon too.
+// Settings → Look: "system" leaves it to prefers-color-scheme; the other
+// two force a theme (styles.css keys on <html data-theme>), header icon too.
 function applyTheme(theme) {
   const root = document.documentElement;
-  if (theme === "apple_dark" || theme === "apple_light" || theme === "midnight" || theme === "classic") {
-    root.dataset.theme = theme;
-  } else {
-    delete root.dataset.theme;
-  }
+  if (theme === "midnight" || theme === "classic") root.dataset.theme = theme;
+  else delete root.dataset.theme;
   const light = $("brand-light");
   if (light) {
-    light.media = (theme === "classic" || theme === "apple_light")
-      ? "all"
-      : (theme === "midnight" || theme === "apple_dark")
-        ? "not all"
-        : "(prefers-color-scheme: light)";
+    light.media = theme === "classic" ? "all" : theme === "midnight" ? "not all" : "(prefers-color-scheme: light)";
   }
 }
 

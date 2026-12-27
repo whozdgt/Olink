@@ -15,7 +15,21 @@ use super::ukey2::{Initiator, SessionCipher};
 use super::*;
 
 const STEP_TIMEOUT: Duration = Duration::from_secs(10);
-const INTERACT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Someone has to notice the phone's prompt, pick it up and tap Allow.
+const INTERACT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The phone couldn't be reached at all, so nothing was shown on it and
+/// trying again can't bother anyone.
+#[derive(Debug)]
+pub struct Unreachable(pub String);
+
+impl std::fmt::Display for Unreachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unreachable {}
 
 static CONNECTING: AtomicBool = AtomicBool::new(false);
 
@@ -68,7 +82,8 @@ pub async fn connect(
     println!("  → dialing saved phone at {addr}");
     let mut s = timeout(STEP_TIMEOUT, TcpStream::connect(addr))
         .await
-        .map_err(|_| anyhow::anyhow!("timed out connecting to {addr}"))??;
+        .map_err(|_| Unreachable(format!("timed out connecting to {addr}")))?
+        .map_err(|e| Unreachable(format!("can't connect to {addr}: {e}")))?;
 
     s.set_nodelay(true)?;
     let (channel, namespace) = ("active_connection", "com.heytap.accessory");

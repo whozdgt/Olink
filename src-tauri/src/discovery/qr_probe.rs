@@ -184,28 +184,40 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
         tokio::spawn(async move {
             use std::time::Duration;
             let mut delay = 2;
+            // Each request can pop up a prompt on the phone, so once it has
+            // been asked, don't ask again by ourselves until something
+            // changes: a connection came and went, a new network address,
+            // or another main phone.
+            let mut asked = false;
             loop {
                 tokio::select! {
                     _ = stop.changed() => break,
-                    _ = RECONNECT_WAKE.notified() => delay = 2,
+                    _ = RECONNECT_WAKE.notified() => { delay = 2; asked = false; }
                     _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
                 }
-                if crate::events::connected() || cached_ip().is_empty() {
+                if crate::events::connected() {
                     delay = 2;
+                    asked = false;
+                    continue;
+                }
+                if cached_ip().is_empty() {
+                    delay = 2;
+                    continue;
+                }
+                if asked {
                     continue;
                 }
                 let Some(id) = crate::settings::get().primary_device_id else { continue };
                 tokio::select! {
                     _ = stop.changed() => break,
-                    result = tokio::time::timeout(Duration::from_secs(12), connect_device(Some(&id))) => {
-                        delay = match result {
-                            Ok(Ok(())) => 10,
-                            Ok(Err(e)) => {
-                                tracing::debug!("Saved phone reconnect: {e}");
-                                (delay * 2).min(60)
-                            }
-                            Err(_) => { tracing::debug!("Reconnect deadline reached"); (delay * 2).min(60) },
-                        };
+                    // Every step inside has its own deadline.
+                    result = connect_device(Some(&id)) => match result {
+                        Ok(()) => { delay = 2; asked = true; }
+                        Err(e) => {
+                            tracing::debug!("Saved phone reconnect: {e}");
+                            asked = !nobody_was_asked(&e);
+                            delay = if asked { 2 } else { (delay * 2).min(60) };
+                        }
                     }
                 }
             }
@@ -918,7 +930,18 @@ fn local_ip() -> anyhow::Result<String> {
     Ok(s.local_addr()?.ip().to_string())
 }
 
+/// Whether a failed reconnect ended before the phone was contacted.
+fn nobody_was_asked(e: &anyhow::Error) -> bool {
+    e.is::<crate::scp::reverse::Unreachable>()
+}
+
+/// Tell saved phones where this PC is. Quiet until a phone has been paired:
+/// the announcement carries the PC's name.
 async fn send_sdp_announcements(sock: &UdpSocket) {
+    let saved = list_paired_devices();
+    if saved.is_empty() {
+        return;
+    }
     let default_ip = cached_ip();
     if !default_ip.is_empty() {
         let payload = sdp_announce("", &default_ip);
@@ -932,7 +955,7 @@ async fn send_sdp_announcements(sock: &UdpSocket) {
             let _ = sock.send_to(payload.as_bytes(), (bcast, port)).await;
         }
     }
-    for dev in list_paired_devices() {
+    for dev in saved {
         if let Ok(ip) = dev.peer_ip.parse::<std::net::IpAddr>() {
             let vip = local_ip_for(ip).unwrap_or_else(|| default_ip.clone());
             if !vip.is_empty() {
@@ -1912,6 +1935,12 @@ mod tests {
         }).await.unwrap();
         drop(client);
         task.await.unwrap();
+    }
+
+    #[test]
+    fn only_an_unreachable_phone_is_retried() {
+        assert!(!nobody_was_asked(&anyhow::anyhow!("phone rejected connection")));
+        assert!(nobody_was_asked(&anyhow::Error::new(crate::scp::reverse::Unreachable("no route".into()))));
     }
 
     #[test]

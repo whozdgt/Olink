@@ -80,11 +80,9 @@
     "pc_name_hint": "What your phone calls this computer: in OPPO Share and in Settings → Device connect. Leave it empty to use the computer's name. The phone picks up a new name when it next connects.",
     "look": "Look",
     "theme": {
-      "system": "<b>Match my desktop</b> · Adaptive Light &amp; Dark",
-      "apple_dark": "<b>Dark</b> · deep black, blue accent, Liquid Glass",
-      "apple_light": "<b>Light</b> · grouped gray, crisp white, Liquid Glass",
+      "system": "<b>Match my desktop</b> · Midnight when it's dark, Classic when it's light",
       "midnight": "<b>Midnight</b> · black and green",
-      "classic": "<b>Classic</b> · light and square"
+      "classic": "<b>Classic</b> · light and colourful"
     },
     "quality": {
       "label": "Phone screen quality",
@@ -98,11 +96,6 @@
       "scroll": "<b>Scroll</b> · scroll events (some apps ignore them)"
     },
     "notify": {
-    "preview": "Phone screenshot preview",
-    "image": "Image from phone",
-    "copy": "Copy",
-    "open": "Open",
-    "copy_open": "Copy or open",
       "label": "Notifications and clipboard",
       "desktop": "Show phone notifications as desktop pop-ups",
       "clip": "Share the clipboard with the phone (passwords from password managers are never sent)"
@@ -184,7 +177,12 @@
     "clip_tools": "Clipboard sharing isn't working",
     "clip_tools_body": "Install wl-clipboard (Wayland) and xclip, then reconnect your phone.",
     "clip_watch": "Olink can't see what you copy",
-    "clip_watch_body": "This desktop doesn't let apps watch the clipboard. Install xclip, then reconnect your phone."
+    "clip_watch_body": "This desktop doesn't let apps watch the clipboard. Install xclip, then reconnect your phone.",
+    "preview": "Phone screenshot preview",
+    "image": "Image from phone",
+    "copy": "Copy",
+    "open": "Open",
+    "copy_open": "Copy or open"
   },
   "status": {
     "already_running": "Olink is already running; showing it."

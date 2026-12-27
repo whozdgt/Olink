@@ -69,20 +69,16 @@ impl Language {
     }
 }
 
-/// The window's look.
+/// The window's look (Streamline's two themes).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
-    /// Apple-style adaptive light/dark when the desktop changes.
+    /// Midnight when the desktop is dark, Classic when it's light.
     #[default]
     System,
-    /// Apple Dark (true black, elevated cards, Liquid Glass bar).
-    AppleDark,
-    /// Apple Light (grouped light gray, white cards, Liquid Glass bar).
-    AppleLight,
-    /// Midnight (Streamline black and green).
+    /// Black and green.
     Midnight,
-    /// Classic (light, square corners).
+    /// Light, with the bright accents.
     Classic,
 }
 
