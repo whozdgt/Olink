@@ -1086,7 +1086,12 @@ async fn handle_service_frame(
                     let api = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["api"].as_str().map(str::to_string));
                     println!("  ★ OSHARE msg ({} bytes) {}", f.len(), api.unwrap_or_default());
                 }
-                crate::scp::oshare::on_win_message(&text, peer);
+                if let Some(answer) = crate::scp::oshare::on_win_message(&text, peer) {
+                    // Plain UTF-8, like serverstart: the phone doesn't gunzip.
+                    let frame = st.wrap(sid, answer.as_bytes())?;
+                    epi::write_msg(s, &frame).await?;
+                    println!("  → told OPPO Share that we take whole folders");
+                }
             }
             Some(ev) => {
                 if crate::util::debug() {

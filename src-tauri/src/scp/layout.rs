@@ -126,12 +126,16 @@ pub fn folder_path(title: &str, files: &[Offered], i: usize) -> String {
 }
 
 /// Whether any offered file lies in the listed folder `i`, so that it doesn't
-/// have to be downloaded as a whole. "Yes" when the offer can't tell.
+/// have to be downloaded as a whole. A folder without a path is one the phone
+/// packs up itself: its files are only in the download, and any listed next to
+/// it were shared separately.
 pub fn has_listed_files(files: &[Offered], i: usize) -> bool {
     let dir = files[i].path.trim_end_matches('/');
-    files.iter().filter(|f| !f.is_folder).any(|f| {
-        dir.is_empty() || f.path.is_empty() || f.path.strip_prefix(dir).is_some_and(|r| r.starts_with('/'))
-    })
+    !dir.is_empty()
+        && files
+            .iter()
+            .filter(|f| !f.is_folder)
+            .any(|f| f.path.is_empty() || f.path.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
 }
 
 #[cfg(test)]
@@ -193,6 +197,17 @@ mod tests {
         assert_eq!(folder_path("Trip", &o, 1), "Trip/day 1");
         // By the names themselves.
         assert_eq!(folder_path("", &[file("Trip/a.jpg", "")], 0), "Trip");
+    }
+
+    /// What OPPO Share offers for a folder and a loose file picked together in
+    /// the phone's Files app (ColorOS 17): no paths at all.
+    #[test]
+    fn a_packed_folder_next_to_a_loose_file_is_downloaded() {
+        let folder = Offered { name: "Trip", path: "", is_folder: true };
+        assert!(!has_listed_files(&[folder], 0));
+        let o = [Offered { name: "Trip", path: "", is_folder: true }, file("loose.txt", "")];
+        assert!(!has_listed_files(&o, 0));
+        assert_eq!(folder_path("Trip", &o, 1), "");
     }
 
     #[test]

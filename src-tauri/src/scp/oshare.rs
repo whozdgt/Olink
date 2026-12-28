@@ -36,9 +36,10 @@ pub struct OshareInfo {
 static INFO: Mutex<Option<OshareInfo>> = Mutex::new(None);
 
 /// Handle one decoded win-channel message from the phone at `peer` (the
-/// address of the authenticated data channel).
-pub fn on_win_message(text: &str, peer: std::net::IpAddr) {
-    let Ok(v) = serde_json::from_str::<Value>(text) else { return };
+/// address of the authenticated data channel). Returns a message to answer it
+/// with, if any.
+pub fn on_win_message(text: &str, peer: std::net::IpAddr) -> Option<String> {
+    let v = serde_json::from_str::<Value>(text).ok()?;
     match v["api"].as_str() {
         Some("init.connected") => {
             let r = &v["result"];
@@ -53,31 +54,32 @@ pub fn on_win_message(text: &str, peer: std::net::IpAddr) {
             // only ever talk to the phone we're connected to, whatever it says.
             if info.ip.parse::<std::net::IpAddr>().ok() != Some(peer) {
                 println!("  ! OPPO Share says the phone is at {:?}, but it's connected from {peer}; ignoring", info.ip);
-                return;
+                return None;
             }
             println!("  ★ OPPO Share identity received (phone {}:{}, client cert {} chars)", info.ip, info.port, info.cert_pem.len());
             dump_cert("ca.pem", info.ca_pem.as_bytes());
             dump_cert("client.pem", info.cert_pem.as_bytes());
             *INFO.lock().unwrap() = Some(info);
+            return Some(capabilities_json());
         }
         Some("websocket.request") if v["body"]["method"] == "serverstart" => {
             let ip = v["body"]["ip"].as_str().unwrap_or_default().to_string();
             let port = v["body"]["port"].as_u64().unwrap_or(0) as u16;
             let Some(info) = INFO.lock().unwrap().clone() else {
                 println!("  ! serverstart before init.connected; can't connect");
-                return;
+                return None;
             };
             // The server cert can't be verified (see PhonePinVerifier), so never
             // follow a serverstart to anywhere but the phone's own address.
             if ip != info.ip {
                 println!("  ! serverstart points at {ip}, not the phone ({}); ignoring", info.ip);
-                return;
+                return None;
             }
             static ACTIVE: Mutex<Option<(String, u16)>> = Mutex::new(None);
             {
                 let mut a = ACTIVE.lock().unwrap();
                 if a.as_ref() == Some(&(ip.clone(), port)) {
-                    return; // the phone repeats serverstart; one connection is enough
+                    return None; // the phone repeats serverstart; one connection is enough
                 }
                 *a = Some((ip.clone(), port));
             }
@@ -94,7 +96,25 @@ pub fn on_win_message(text: &str, peer: std::net::IpAddr) {
         }
         _ => {}
     }
+    None
 }
+
+/// Tells OPPO Share we take whole folders. It asks for this version before
+/// sending one; to a PC that never said, a shared folder goes out as loose
+/// files with nothing to show that they belong together. The phone forgets it
+/// on every new connection, so it's sent after each `init.connected`.
+fn capabilities_json() -> String {
+    json!({
+        "api": "init.capability.sync",
+        "sessionId": format!("{}", rand::random::<u32>()),
+        "header": {"clientVersion": "1.0.0", "apilevel": "1"},
+        "body": {"fileMgrVersion": FOLDERS_VERSION}
+    })
+    .to_string()
+}
+
+/// The lowest `fileMgrVersion` OPPO Share sends folders to.
+const FOLDERS_VERSION: u32 = 2000;
 
 /// Debug aid: with OPLUS_DUMP_CERTS=<dir>, save the certificates we see
 /// (public material only; the client private key is never written).
@@ -246,6 +266,9 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                     let mid = env.body["messageId"].as_str().unwrap_or_default();
                     let path = format!("/bigmessage?taskId={task_id}&messageId={mid}");
                     let body = https_get_bytes(info, ip, port, &path).await?;
+                    if crate::util::debug() {
+                        println!("  ← offer {}", String::from_utf8_lossy(&body).chars().take(4000).collect::<String>());
+                    }
                     serde_json::from_slice(&body)?
                 } else {
                     serde_json::from_value(env.body.clone())?
@@ -594,6 +617,18 @@ mod tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(std::fs::read(&saved[0].0).unwrap(), b"hi");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_phone_hears_that_we_take_folders() {
+        let phone: std::net::IpAddr = "192.0.2.7".parse().unwrap();
+        let hello = |ip: &str| json!({"api": "init.connected", "result": {"ip": ip, "port": 1}}).to_string();
+        let v: Value = serde_json::from_str(&on_win_message(&hello("192.0.2.7"), phone).unwrap()).unwrap();
+        assert_eq!(v["api"], "init.capability.sync");
+        assert!(v["body"]["fileMgrVersion"].as_u64().unwrap() >= 2000);
+        // Not to someone who isn't the phone, nor as an answer to its answer.
+        assert!(on_win_message(&hello("192.0.2.8"), phone).is_none());
+        assert!(on_win_message(r#"{"api":"init.capability.sync","statusCode":0}"#, phone).is_none());
     }
 
     #[test]
