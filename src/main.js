@@ -9,13 +9,13 @@
 // i18n.js builds as elements (see applyDom).
 //
 // In a plain browser (no Tauri) the page shows sample data when opened with
-// #demo, so the layout can be previewed.
+// #demo (or #demo-off: not connected), so the layout can be previewed.
 
 import { applyDom, t, useLocale } from "./i18n.js";
 
 const tauri = window.__TAURI__;
 const core = tauri?.core;
-const DEMO = !core && location.hash === "#demo";
+const DEMO = !core && location.hash.startsWith("#demo");
 
 function uiLog(msg) {
   try { core?.invoke("ui_log", { msg: String(msg) }); } catch (_) {}
@@ -74,6 +74,7 @@ const fail = (e) => toast(errorText(e), "error");
 // ---- Connection, battery, casting ---------------------------------------
 
 let connected = false;
+let pairedDevices = [];
 let casting = false;
 let peerLabel = "";
 let batteryState = null;
@@ -82,36 +83,94 @@ let computerName = "";
 // The first-start welcome was answered (kept so saving Settings doesn't undo it).
 let setupDone = true;
 
+// The phone's own name, if it's one we have saved (the connection itself only
+// tells us its address).
+function phoneName() {
+  const d = pairedDevices.find((x) => x.peer_ip && x.peer_ip === peerLabel);
+  return d?.name || t("phone.unnamed");
+}
+
+function renderStatus() {
+  const box = $("conn");
+  box.replaceChildren(el("span", "status__text", connected ? phoneName() : t("conn.off")));
+  if (connected) box.append(el("span", "status__sub", batteryState ? t("battery.level", { level: batteryState.level }) : t("conn.on")));
+  box.dataset.on = String(connected);
+  box.title = connected && peerLabel ? t("conn.peer", { peer: peerLabel }) : "";
+  $("phone-name").textContent = phoneName();
+}
+
 function setConnected(on, peer) {
   connected = on;
   peerLabel = peer || "";
-  $("conn").textContent = on ? t("conn.on") : t("conn.off");
-  $("conn").title = on && peerLabel ? t("conn.peer", { peer: peerLabel }) : "";
-  $("conn").className = `pill ${on ? "pill--on" : "pill--off"}`;
   $("pair-panel").hidden = on;
   $("screen-panel").hidden = !on;
-  $("files-panel").hidden = !on;
   if (!on) {
+    batteryState = null;
     $("battery").hidden = true;
     setCasting(false);
   }
+  for (const b of document.querySelectorAll("[data-send]")) b.disabled = !on;
+  $("send-title").textContent = t(on ? "files.drop" : "files.offline");
+  $("send-sub").textContent = t(on ? "files.drop_sub" : "files.offline_sub");
+  $("send-box").classList.toggle("send--off", !on);
+  renderStatus();
 }
 
 function setBattery(level, charging) {
   batteryState = { level, charging };
+  const low = level <= 15 && !charging;
   const b = $("battery");
   b.hidden = false;
-  b.textContent = t(charging ? "battery.charging" : "battery.level", { level });
-  b.title = t("battery.title");
-  b.classList.toggle("chip--low", level <= 15 && !charging);
+  b.textContent = t(charging ? "battery.charging" : "battery.full", { level });
+  b.classList.toggle("hero__meta--low", low);
+  $("glyph").style.setProperty("--level", `${Math.max(0, Math.min(100, level))}%`);
+  $("glyph").classList.toggle("glyph--low", low);
+  renderStatus();
 }
 
 function setCasting(on) {
   casting = on;
-  $("casting").hidden = !on;
+  $("cast").textContent = t(on ? "screen.showing" : "screen.cast");
   $("cast").disabled = on;
   for (const b of $("apps").querySelectorAll("button")) b.disabled = on;
 }
+
+// ---- Pages -------------------------------------------------------------------
+
+let page = "phone";
+let unread = 0;
+
+async function showPage(name) {
+  if (name === "settings") {
+    try {
+      fillSettingsForm(await invoke("get_settings"));
+    } catch (e) {
+      fail(e);
+      return;
+    }
+  }
+  page = name;
+  for (const p of document.querySelectorAll(".page")) p.hidden = p.id !== `page-${name}`;
+  for (const b of document.querySelectorAll(".nav__item")) {
+    if (b.dataset.page === name) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  if (name === "notifs") unread = 0;
+  renderBadges();
+  document.querySelector(".main").scrollTop = 0;
+}
+
+function renderBadges() {
+  const active = [...transferRows.values()].filter((r) => ["waiting", "sending", "receiving"].includes(r.payload?.state)).length;
+  for (const [id, n] of [["files-badge", active], ["notifs-badge", unread]]) {
+    $(id).hidden = !n;
+    $(id).textContent = n;
+  }
+  $("transfers-empty").hidden = transferRows.size > 0;
+  $("notifs-empty").hidden = $("notifs").children.length > 0;
+}
+
+for (const b of document.querySelectorAll(".nav__item")) b.addEventListener("click", () => showPage(b.dataset.page));
 
 // ---- App picker -----------------------------------------------------------
 
@@ -151,18 +210,18 @@ function renderApps() {
   const match = (a) => !q || appName(a).toLowerCase().includes(q) || a.pkg.toLowerCase().includes(q);
   box.replaceChildren();
   if (!apps.length) {
-    box.appendChild(el("p", "apps__empty", t("apps.waiting")));
+    box.appendChild(el("p", "empty", t("apps.waiting")));
     return;
   }
   const recent = apps.filter((a) => a.recent && match(a));
   const rest = apps.filter((a) => !a.recent && match(a));
   if (!recent.length && !rest.length) {
-    box.appendChild(el("p", "apps__empty", t("apps.none", { query: $("app-search").value.trim() })));
+    box.appendChild(el("p", "empty", t("apps.none", { query: $("app-search").value.trim() })));
     return;
   }
   const group = (title, list) => {
     if (!list.length) return;
-    box.appendChild(el("div", "apps__group", title));
+    box.appendChild(el("h4", "apps__group", title));
     const grid = el("div", "apps__grid");
     for (const a of list) grid.appendChild(appTile(a));
     box.appendChild(grid);
@@ -184,7 +243,6 @@ async function castApp(a) {
 
 const MAX_NOTIFS = 20;
 function addNotification({ app, title, text }) {
-  $("notif-panel").hidden = false;
   const li = el("li", "notif");
   const head = el("div", "notif__head");
   head.append(
@@ -195,6 +253,8 @@ function addNotification({ app, title, text }) {
   const ul = $("notifs");
   ul.prepend(li);
   while (ul.children.length > MAX_NOTIFS) ul.lastChild.remove();
+  if (page !== "notifs") unread = Math.min(MAX_NOTIFS, unread + 1);
+  renderBadges();
 }
 
 // ---- Transfers -------------------------------------------------------------
@@ -267,14 +327,13 @@ function onTransfer(transfer, opts = {}) {
   // Transfers to the phone can be stopped from here (the phone can stop any).
   row.cancel.hidden = !(transfer.outgoing && (transfer.state === "waiting" || transfer.state === "sending"));
   row.fill.style.width = `${pct}%`;
+  renderBadges();
   if (opts.quiet) return;
   if (transfer.state === "done") toast(t(transfer.outgoing ? "transfer.toast_sent" : "transfer.toast_received"));
   if (transfer.state === "failed") toast(stateText, "error");
 }
 
 // ---- Events ------------------------------------------------------------------
-
-let pairedDevices = [];
 
 function renderPairedDevices() {
   const box = $("saved-devices-box");
@@ -291,7 +350,7 @@ function renderPairedDevices() {
     const head = el("div", "saved-device__head");
     head.appendChild(el("span", "saved-device__name", d.name || t("pair.ask.unknown")));
     if (d.primary) {
-      head.appendChild(el("span", "pill pill--on", t("pair.main_badge")));
+      head.appendChild(el("span", "tag", t("pair.main_badge")));
     }
     const metaParts = [];
     if (!d.name && d.model) metaParts.push(d.model);
@@ -397,6 +456,7 @@ function onEvent(ev) {
     case "paired_devices":
       pairedDevices = ev.devices || [];
       renderPairedDevices();
+      renderStatus();
       break;
   }
 }
@@ -468,21 +528,15 @@ $("cast").addEventListener("click", async () => {
 
 $("app-search").addEventListener("input", renderApps);
 
-$("send-files").addEventListener("click", async () => {
-  try {
-    await invoke("pick_files_to_send", { folders: false });
-  } catch (e) {
-    fail(e);
-  }
-});
-
-$("send-folder").addEventListener("click", async () => {
-  try {
-    await invoke("pick_files_to_send", { folders: true });
-  } catch (e) {
-    fail(e);
-  }
-});
+for (const b of document.querySelectorAll("[data-send]")) {
+  b.addEventListener("click", async () => {
+    try {
+      await invoke("pick_files_to_send", { folders: b.dataset.send === "folder" });
+    } catch (e) {
+      fail(e);
+    }
+  });
+}
 
 $("open-received").addEventListener("click", async () => {
   try {
@@ -494,7 +548,18 @@ $("open-received").addEventListener("click", async () => {
 
 // ---- Settings ----------------------------------------------------------------------
 
-const settingsForm = $("settings").querySelector("form");
+const settingsForm = $("settings-form");
+// Enter in the name field must not reload the page.
+settingsForm.addEventListener("submit", (e) => e.preventDefault());
+
+// The one line under a choice says what the picked option means.
+function renderSettingsHints() {
+  const f = settingsForm.elements;
+  $("quality-hint").textContent = t(`settings.quality.${f.cast_quality.value || "balanced"}_hint`);
+  $("scroll-hint").textContent = t(`settings.scroll.${f.scroll_mode.value || "swipe"}_hint`);
+  // Both need the shared clipboard.
+  f.copy_screenshots.disabled = f.copy_received_pictures.disabled = !f.share_clipboard.checked;
+}
 
 function readSettingsForm() {
   const f = settingsForm.elements;
@@ -528,16 +593,8 @@ function fillSettingsForm(s) {
   computerName = s.computer_name || "";
   setupDone = !!s.setup_done;
   f.pc_name.placeholder = computerName;
+  renderSettingsHints();
 }
-
-$("open-settings").addEventListener("click", async () => {
-  try {
-    fillSettingsForm(await invoke("get_settings"));
-    $("settings").showModal();
-  } catch (e) {
-    fail(e);
-  }
-});
 
 // Settings → Look: "system" leaves it to prefers-color-scheme; the other
 // two force a theme (styles.css keys on <html data-theme>), header icon too.
@@ -586,6 +643,7 @@ async function applyLanguage(s) {
 settingsForm.addEventListener("change", async () => {
   const form = readSettingsForm();
   applyTheme(form.theme);
+  renderSettingsHints();
   try {
     await invoke("set_settings", { settings: form });
     const fresh = await invoke("get_settings");
@@ -606,6 +664,7 @@ function renderDrop() {
 function refreshDynamic() {
   applyDom();
   setConnected(connected, peerLabel);
+  setCasting(casting);
   if (batteryState) setBattery(batteryState.level, batteryState.charging);
   renderApps();
   for (const row of transferRows.values()) {
@@ -613,6 +672,8 @@ function refreshDynamic() {
   }
   if (lastAddr) $("addr").textContent = t("pair.addr", { addr: lastAddr });
   renderPairedDevices();
+  renderSettingsHints();
+  renderBadges();
   if (pairAsk) pairAsk.render();
   if ($("pc-name")) $("pc-name").placeholder = computerName;
   renderDrop();
@@ -665,8 +726,14 @@ function demo(cmd, args) {
   if (cmd === "phone_state") {
     if (!DEMO) return [];
     const app = (pkg, name, recent = false) => ({ pkg, name, icon: "", recent });
+    const devices = { kind: "paired_devices", devices: [
+      { device_id: "0A1B2C3D4E5F", name: "Find X9 Ultra", model: "", peer_ip: "192.168.1.20", primary: true },
+      { device_id: "0A1B2C3D4E60", name: "Nord CE5", model: "", peer_ip: "192.168.1.31", primary: false },
+    ] };
+    if (location.hash === "#demo-off") return [devices];
     return [
-      { kind: "connected", peer: "192.168.1.156" },
+      devices,
+      { kind: "connected", peer: "192.168.1.20" },
       { kind: "battery", level: 82, charging: true },
       { kind: "apps", apps: [
         app("com.whatsapp", "WhatsApp", true), app("com.spotify.music", "Spotify", true),
@@ -678,6 +745,7 @@ function demo(cmd, args) {
       { kind: "transfer", id: "1", outgoing: true, state: "sending", files: ["holiday-video.mp4"], bytes: 734003200, done: 301989888 },
       { kind: "transfer", id: "2", outgoing: false, state: "done", files: ["IMG_2041.jpg", "IMG_2042.jpg", "IMG_2043.jpg"], bytes: 9437184, done: 9437184 },
       { kind: "notification", app: "WhatsApp", title: "Sam", text: "Are you still coming tonight?" },
+      { kind: "notification", app: "Calendar", title: "Dentist", text: "Tomorrow at 09:30" },
     ];
   }
   if (cmd === "start_cast" || cmd === "pick_files_to_send" || cmd === "open_received_folder") {
@@ -701,6 +769,7 @@ function demo(cmd, args) {
     uiLog(`i18n: ${e}`);
   }
   refreshDynamic();
+  showPage("phone");
   if (settings) setupDone = !!settings.setup_done;
   if (settings && !settings.setup_done) showWelcome(settings);
   setupDrop();

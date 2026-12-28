@@ -10,8 +10,8 @@
   },
   "battery": {
     "level": "{{level}}%",
-    "charging": "{{level}}% · 充电中",
-    "title": "手机电量"
+    "full": "电量 {{level}}%",
+    "charging": "电量 {{level}}%，正在充电"
   },
   "pair": {
     "add": "配对其他手机",
@@ -21,11 +21,10 @@
     "step1": "让手机和这台电脑连接同一个 Wi-Fi。",
     "step2": "在手机上打开<b>设置 → 设备互联 → 电脑</b>，选择扫描二维码。",
     "step3": "扫描此二维码。",
-    "again": "以前连接过？在手机上打开<b>设置 → 设备互联 → 电脑</b>，点这台电脑即可，无需扫码。",
     "addr": "这台电脑：{{addr}}",
     "saved_title": "已配对的手机",
-    "saved_hint": "在同一 Wi-Fi 下，主设备会在后台自动重连。",
-    "main_badge": "主设备",
+    "saved_hint": "连接同一 Wi-Fi 时，主手机会自动重新连接。",
+    "main_badge": "主手机",
     "connect": "连接",
     "connecting": "正在请求连接手机…",
     "set_main": "设为主设备",
@@ -44,16 +43,13 @@
     }
   },
   "screen": {
-    "title": "手机屏幕",
-    "hint": "在这里用窗口显示手机，并用鼠标和键盘操作。",
-    "showing": "显示中",
+    "showing": "正在显示手机屏幕",
     "cast": "显示手机屏幕",
-    "footer": "也可以在手机上开始：<b>设置 → 设备互联 → 电脑 → 投屏</b>。关闭窗口即停止。",
     "asking": "正在让手机共享屏幕…"
   },
   "apps": {
-    "title": "或只显示一个应用",
-    "hint": "它会在单独的窗口中打开，手机仍可正常使用。",
+    "title": "打开单个应用",
+    "hint": "在独立窗口中显示，手机仍可正常使用。",
     "search": "搜索应用",
     "waiting": "正在等待手机上的应用列表…",
     "none": "没有匹配“{{query}}”的应用。",
@@ -65,56 +61,67 @@
   },
   "files": {
     "title": "文件",
-    "hint": "把文件或文件夹拖到这个窗口的任意位置即可发送。手机分享过来的文件会保存到<b>Downloads/Olink</b>。",
-    "open": "打开已接收",
+    "open": "打开已接收的文件",
     "folder": "发送文件夹…",
-    "send": "发送文件…"
+    "send": "发送文件…",
+    "recent": "最近传输",
+    "empty": "还没有传输记录。手机发来的文件会保存在 Downloads/Olink。",
+    "drop": "将文件或文件夹拖到这里",
+    "drop_sub": "拖到窗口任意位置都可以。",
+    "offline": "连接手机后即可发送文件",
+    "offline_sub": "请在“手机”页面连接。"
   },
   "notif": {
-    "title": "最近的通知"
+    "title": "通知",
+    "empty": "手机的新通知会显示在这里。"
   },
   "settings": {
-    "open": "设置",
     "title": "设置",
-    "pc_name": "这台电脑的名称",
-    "pc_name_hint": "手机上显示的这台电脑的名称，用于 OPPO 互传和“设置 → 设备互联”。留空则使用电脑本身的名称。手机在下次连接时会使用新名称。",
+    "pc_name": "在手机上显示的名称",
+    "pc_name_hint": "手机下次连接时生效。",
     "look": "外观",
     "theme": {
-      "system": "<b>跟随桌面</b> · 深色时为 Midnight，浅色时为 Classic",
-      "midnight": "<b>Midnight</b> · 黑与绿",
-      "classic": "<b>Classic</b> · 明亮多彩"
+      "label": "主题",
+      "system": "跟随桌面",
+      "midnight": "Midnight",
+      "classic": "Classic"
     },
     "quality": {
-      "label": "手机画面质量",
-      "smooth": "<b>流畅</b> · 适合较弱的 Wi-Fi",
-      "balanced": "<b>均衡</b> · 推荐",
-      "sharp": "<b>清晰</b> · 全分辨率，需要较好的 Wi-Fi"
+      "label": "画质",
+      "smooth": "流畅",
+      "balanced": "均衡",
+      "sharp": "清晰",
+      "smooth_hint": "适合较弱的 Wi-Fi。下次显示屏幕时生效。",
+      "balanced_hint": "适合大多数 Wi-Fi。下次显示屏幕时生效。",
+      "sharp_hint": "全分辨率，需要良好的 Wi-Fi。下次显示屏幕时生效。"
     },
     "scroll": {
-      "label": "触控板与鼠标滚轮",
-      "swipe": "<b>滑动</b> · 像手指一样滑动（所有应用都可用）",
-      "scroll": "<b>滚动</b> · 滚动事件（部分应用会忽略）"
+      "label": "触控板和鼠标滚轮",
+      "swipe": "滑动",
+      "scroll": "滚动",
+      "swipe_hint": "像手指一样滑动，适用于所有应用。",
+      "scroll_hint": "发送滚动事件，部分应用会忽略。"
     },
     "notify": {
-      "label": "通知与剪贴板",
-      "desktop": "将手机通知显示为桌面弹窗",
-      "clip": "与手机共享剪贴板（密码管理器中的密码永远不会发送）",
-      "screenshots": "自动复制手机上的截图，可在此电脑直接粘贴",
-      "pictures": "自动复制从手机发送过来的图片，可在此电脑直接粘贴"
+      "label": "剪贴板与通知",
+      "desktop": "以弹窗显示手机通知",
+      "clip": "共享剪贴板",
+      "clip_hint": "密码管理器中的密码永远不会发送。",
+      "screenshots": "自动复制手机的新截图",
+      "pictures": "自动复制从手机发来的图片"
     },
     "background": {
-      "label": "后台运行",
-      "login": "登录时在托盘中启动 Olink",
-      "hint": "关闭此窗口后，Olink 仍在托盘中运行，手机可以继续连接。请从托盘图标退出。"
+      "login": "登录时启动",
+      "hint": "关闭窗口后 Olink 仍在托盘运行，可从托盘图标退出。"
     },
-    "saved": "更改会立即保存。画面质量在下次显示手机屏幕时生效。",
-    "done": "完成",
     "language": {
       "label": "语言",
       "system": "跟随系统",
       "en": "English",
       "zh": "简体中文"
-    }
+    },
+    "screen": "手机屏幕",
+    "computer": "此电脑"
   },
   "drop": {
     "title": "松开即可发送到手机",
@@ -231,5 +238,15 @@
     "lang": "选择语言",
     "hint": "之后可以在“设置”中更改。",
     "continue": "继续"
+  },
+  "nav": {
+    "label": "页面",
+    "phone": "手机",
+    "files": "文件",
+    "notifs": "通知",
+    "settings": "设置"
+  },
+  "phone": {
+    "unnamed": "你的手机"
   }
 }

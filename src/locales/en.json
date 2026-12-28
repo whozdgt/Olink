@@ -10,8 +10,8 @@
   },
   "battery": {
     "level": "{{level}}%",
-    "charging": "{{level}}% · charging",
-    "title": "Phone battery"
+    "full": "{{level}}% battery",
+    "charging": "{{level}}% battery, charging"
   },
   "pair": {
     "add": "Pair another phone",
@@ -21,11 +21,10 @@
     "step1": "Put the phone on the same Wi-Fi as this computer.",
     "step2": "On the phone, open <b>Settings → Device connect → PC</b> and choose to scan a QR code.",
     "step3": "Scan this code.",
-    "again": "Connected before? Tap this PC in <b>Settings → Device connect → PC</b> on the phone, no QR needed.",
     "addr": "This computer: {{addr}}",
     "saved_title": "Saved phones",
-    "saved_hint": "On the same Wi-Fi, your main phone reconnects automatically in the background.",
-    "main_badge": "Main device",
+    "saved_hint": "Your main phone reconnects by itself on the same Wi-Fi.",
+    "main_badge": "Main",
     "connect": "Connect",
     "connecting": "Asking phone to connect…",
     "set_main": "Set as main",
@@ -44,16 +43,13 @@
     }
   },
   "screen": {
-    "title": "Phone screen",
-    "hint": "Click to tap, drag to swipe, or type with your keyboard.",
-    "showing": "Showing",
+    "showing": "Showing phone screen",
     "cast": "Control phone",
-    "footer": "You can also start it on the phone: <b>Settings → Device connect → PC → Screencast</b>. Close the window to stop.",
     "asking": "Asking the phone to share its screen…"
   },
   "apps": {
-    "title": "Or show one app",
-    "hint": "It opens in its own window, and the phone stays free to use.",
+    "title": "Open one app",
+    "hint": "In its own window, while the phone stays free to use.",
     "search": "Search apps",
     "waiting": "Waiting for the phone's app list…",
     "none": "No app matches “{{query}}”.",
@@ -65,56 +61,67 @@
   },
   "files": {
     "title": "Files",
-    "hint": "Drop files or folders anywhere on this window to send them. Files shared from the phone are saved in <b>Downloads/Olink</b>.",
-    "open": "Open received",
+    "open": "Open received files",
     "folder": "Send folder…",
-    "send": "Send files…"
+    "send": "Send files…",
+    "recent": "Recent transfers",
+    "empty": "Nothing sent or received yet. Files from the phone are saved in Downloads/Olink.",
+    "drop": "Drop files or folders here",
+    "drop_sub": "Anywhere in this window works.",
+    "offline": "Connect your phone to send files",
+    "offline_sub": "Open the Phone page to connect."
   },
   "notif": {
-    "title": "Recent notifications"
+    "title": "Notifications",
+    "empty": "New notifications from your phone show up here."
   },
   "settings": {
-    "open": "Settings",
     "title": "Settings",
-    "pc_name": "This PC's name",
-    "pc_name_hint": "What your phone calls this computer: in OPPO Share and in Settings → Device connect. Leave it empty to use the computer's name. The phone picks up a new name when it next connects.",
+    "pc_name": "Name shown on the phone",
+    "pc_name_hint": "Changes the next time the phone connects.",
     "look": "Look",
     "theme": {
-      "system": "<b>Match my desktop</b> · Midnight when it's dark, Classic when it's light",
-      "midnight": "<b>Midnight</b> · black and green",
-      "classic": "<b>Classic</b> · light and colourful"
+      "label": "Theme",
+      "system": "Match desktop",
+      "midnight": "Midnight",
+      "classic": "Classic"
     },
     "quality": {
-      "label": "Phone screen quality",
-      "smooth": "<b>Smooth</b> · for a weak Wi-Fi connection",
-      "balanced": "<b>Balanced</b> · recommended",
-      "sharp": "<b>Sharp</b> · full resolution, needs good Wi-Fi"
+      "label": "Quality",
+      "smooth": "Smooth",
+      "balanced": "Balanced",
+      "sharp": "Sharp",
+      "smooth_hint": "For weak Wi-Fi. Applies the next time you show the screen.",
+      "balanced_hint": "Right for most Wi-Fi. Applies the next time you show the screen.",
+      "sharp_hint": "Full resolution, needs good Wi-Fi. Applies the next time you show the screen."
     },
     "scroll": {
       "label": "Touchpad and mouse wheel",
-      "swipe": "<b>Swipe</b> · scrolls like a finger (works in every app)",
-      "scroll": "<b>Scroll</b> · scroll events (some apps ignore them)"
+      "swipe": "Swipe",
+      "scroll": "Scroll",
+      "swipe_hint": "Scrolls like a finger. Works in every app.",
+      "scroll_hint": "Sends scroll events. Some apps ignore them."
     },
     "notify": {
-      "label": "Notifications and clipboard",
-      "desktop": "Show phone notifications as desktop pop-ups",
-      "clip": "Share the clipboard with the phone (passwords from password managers are never sent)",
-      "screenshots": "Copy screenshots I take on the phone, ready to paste here",
-      "pictures": "Copy a picture I send from the phone, ready to paste here"
+      "label": "Clipboard and notifications",
+      "desktop": "Show phone notifications as pop-ups",
+      "clip": "Share the clipboard",
+      "clip_hint": "Passwords from password managers are never sent.",
+      "screenshots": "Copy new phone screenshots",
+      "pictures": "Copy pictures I send from the phone"
     },
     "background": {
-      "label": "Running in the background",
-      "login": "Start Olink in the tray when I log in",
-      "hint": "Closing this window keeps Olink running in the tray, so your phone can still connect. Quit it from the tray icon."
+      "login": "Start when I log in",
+      "hint": "Closing the window keeps Olink in the tray. Quit it from the tray icon."
     },
-    "saved": "Changes are saved right away. Screen quality applies the next time you show the phone screen.",
-    "done": "Done",
     "language": {
       "label": "Language",
       "system": "Follow system",
       "en": "English",
       "zh": "简体中文"
-    }
+    },
+    "screen": "Phone screen",
+    "computer": "This computer"
   },
   "drop": {
     "title": "Drop to send to your phone",
@@ -231,5 +238,15 @@
     "lang": "Choose your language",
     "hint": "You can change it later in Settings.",
     "continue": "Continue"
+  },
+  "nav": {
+    "label": "Pages",
+    "phone": "Phone",
+    "files": "Files",
+    "notifs": "Notifications",
+    "settings": "Settings"
+  },
+  "phone": {
+    "unnamed": "Your phone"
   }
 }

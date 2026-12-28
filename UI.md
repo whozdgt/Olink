@@ -5,17 +5,18 @@ framework, no build step, no bundler: what's in `src/` is what runs.
 
 | File | What it is |
 |---|---|
-| `src/index.html` | The page: header, pairing panel (QR), phone screen panel with the app grid, files panel, notifications, settings dialog, pairing dialog, drop overlay, toast. Static text is marked with `data-i18n` |
+| `src/index.html` | A sidebar and four pages, one shown at a time: Phone (the connected phone and its apps, or saved phones and the pairing QR code), Files, Notifications, Settings. Also the first-start and pairing dialogs, the drop overlay and the toast. Static text is marked with `data-i18n` |
 | `src/main.js` | All behaviour (ES module) |
 | `src/i18n.js` | Loads `src/locales/<lang>.json` and fills the page. `t(key, vars)` for text built in script |
 | `src/locales/` | i18next JSON catalogs (`en`, `zh-CN`). The Rust backend embeds the same files. See `src/locales/README.md` |
 | `src/styles.css` | All styling, in the design language of [Streamline](https://github.com/whozdgt/streamline): CSS variables on `:root` are the dark **Midnight** theme, and `prefers-color-scheme: light` swaps in **Classic** |
-| `src/assets/` | The icon: `olink.svg` (Midnight) and `olink-classic.svg` (Classic); the header's `<picture>` picks one with the theme |
+| `src/assets/` | The icon: `olink.svg` (Midnight) and `olink-classic.svg` (Classic); the sidebar's `<picture>` picks one with the theme |
 | `src/fonts/` | Optional Inter font (falls back to the system UI font) |
 
 Preview it in any browser without the app: serve `src/` (for example
 `python3 -m http.server -d src`) and open `index.html#demo`, which fills the
-page with sample data (connected phone, apps, transfers, a notification).
+page with sample data (connected phone, apps, transfers, notifications).
+`#demo-off` shows saved phones with none connected.
 Without `#demo` it shows the "Connect your phone" state. In the browser,
 Follow system uses the browser's language; in the app it uses the locale
 the backend resolved.

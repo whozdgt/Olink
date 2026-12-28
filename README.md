@@ -97,7 +97,7 @@ and scan the QR code. Olink asks whether to allow the phone; only allow it if
 you just scanned the code.
 
 Closing the window keeps Olink in the tray (the phone stays connected);
-**Quit** in the tray menu ends it. Settings (⚙): screen quality, swipe or
+**Quit** in the tray menu ends it. **Settings** in the sidebar: screen quality, swipe or
 scroll for the touchpad, notifications, clipboard sharing, start on login.
 
 ## Themes
