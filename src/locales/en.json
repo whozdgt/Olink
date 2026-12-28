@@ -4,7 +4,6 @@
     "tagline": "Your phone on Linux"
   },
   "conn": {
-    "on": "Connected",
     "off": "Not connected",
     "peer": "Phone at {{peer}}"
   },
@@ -85,6 +84,11 @@
       "system": "Match desktop",
       "midnight": "Midnight",
       "classic": "Classic"
+    },
+    "backdrop": {
+      "label": "Background",
+      "glass": "Liquid glass",
+      "plain": "Plain"
     },
     "quality": {
       "label": "Quality",

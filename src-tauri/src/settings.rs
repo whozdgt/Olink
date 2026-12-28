@@ -82,6 +82,17 @@ pub enum Theme {
     Classic,
 }
 
+/// What's behind the window's content.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Backdrop {
+    /// Liquid glass (default).
+    #[default]
+    Glass,
+    /// The theme's flat colour.
+    Plain,
+}
+
 /// The name the phone shows for this PC. Empty = this computer's name.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(try_from = "String", into = "String")]
@@ -133,6 +144,7 @@ pub struct Settings {
     /// Start (in the tray) when the user logs in.
     pub start_on_login: bool,
     pub theme: Theme,
+    pub backdrop: Backdrop,
     /// What the phone calls this PC (empty: the computer's name).
     pub pc_name: PcName,
     /// Display language. Missing from an older `settings.json` means System.
@@ -145,7 +157,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, copy_screenshots: true, copy_received_pictures: true, start_on_login: true, theme: Theme::System, pc_name: PcName::default(), language: Language::System, setup_done: false, primary_device_id: None }
+        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, copy_screenshots: true, copy_received_pictures: true, start_on_login: true, theme: Theme::System, backdrop: Backdrop::Glass, pc_name: PcName::default(), language: Language::System, setup_done: false, primary_device_id: None }
     }
 }
 
@@ -226,6 +238,13 @@ mod tests {
     fn older_settings_copy_received_pictures() {
         let s: Settings = serde_json::from_str(r#"{"share_clipboard":true,"copy_screenshots":false}"#).unwrap();
         assert!(s.copy_received_pictures && !s.copy_screenshots);
+    }
+
+    #[test]
+    fn backdrop_defaults_to_glass() {
+        assert_eq!(serde_json::from_str::<Settings>(r#"{"theme":"classic"}"#).unwrap().backdrop, Backdrop::Glass);
+        assert_eq!(serde_json::from_str::<Settings>(r#"{"backdrop":"plain"}"#).unwrap().backdrop, Backdrop::Plain);
+        assert!(serde_json::from_str::<Settings>(r#"{"backdrop":"x.png"}"#).is_err());
     }
 
     #[test]

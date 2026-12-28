@@ -1,5 +1,14 @@
 # Fonts
 
+## The phone's name: Helvetica Bold
+
+Helvetica is a commercial font, so it can't be shipped with an open-source
+app. The page uses it when it's installed on the computer. Otherwise it uses
+`TeXGyreHeros-Bold.woff2`, a free typeface drawn to match Helvetica (GUST
+Font License, `TeXGyreHeros-LICENSE.txt`; converted to WOFF2, not modified).
+
+## Everything else: Inter (optional)
+
 The UI is styled for **Inter** (a modern, legible variable sans-serif), with a
 `system-ui` fallback so it still looks current if the font file is missing.
 

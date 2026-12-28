@@ -97,8 +97,9 @@ and scan the QR code. Olink asks whether to allow the phone; only allow it if
 you just scanned the code.
 
 Closing the window keeps Olink in the tray (the phone stays connected);
-**Quit** in the tray menu ends it. **Settings** in the sidebar: screen quality, swipe or
-scroll for the touchpad, notifications, clipboard sharing, start on login.
+**Quit** in the tray menu ends it. **Settings**, in the bar at the
+bottom: theme and background, screen quality, swipe or scroll for the
+touchpad, notifications, clipboard sharing, start on login.
 
 ## Themes
 
@@ -106,8 +107,8 @@ Olink follows your desktop's light or dark setting, using the two themes of
 its sister app [Streamline](https://github.com/whozdgt/streamline):
 **Midnight** when dark (black, every word in the accent green, rounded
 shapes) and **Classic** when light (square corners, black text). The icon
-has a version for each. To keep Midnight all the time, see the note at the
-top of `src/styles.css`.
+has a version for each. Settings can keep one theme all the time, and switches
+the background between **Liquid glass** and **Plain**.
 
 ## Security
 
@@ -143,6 +144,9 @@ to `$XDG_RUNTIME_DIR/olink/pairing-qr.svg`). UI work: see [UI.md](UI.md).
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
+
+The phone's name is set in TeX Gyre Heros Bold ([GUST Font License](src/fonts/TeXGyreHeros-LICENSE.txt)).
+The phone pictures are Olink's own renders of generic phones, not of real models.
 
 ## Legal
 

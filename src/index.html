@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-bg="glass">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,41 +7,52 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
+    <div class="bg" aria-hidden="true"></div>
+
     <div class="app">
-      <aside class="side">
+      <header class="top">
         <div class="brand">
           <picture class="brand__mark-swap">
             <source id="brand-light" srcset="./assets/olink-classic.svg" media="(prefers-color-scheme: light)" />
-            <img class="brand__mark" src="./assets/olink.svg" alt="" width="32" height="32" />
+            <img class="brand__mark" src="./assets/olink.svg" alt="" width="30" height="30" />
           </picture>
           <h1 class="brand__title">Olink</h1>
         </div>
-        <nav class="nav" data-i18n-aria-label="nav.label" aria-label="Pages">
-          <button class="nav__item" type="button" data-page="phone"><svg class="nav__icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg><span data-i18n="nav.phone">Phone</span></button>
-          <button class="nav__item" type="button" data-page="files"><svg class="nav__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span data-i18n="nav.files">Files</span><span id="files-badge" class="nav__badge" hidden></span></button>
-          <button class="nav__item" type="button" data-page="notifs"><svg class="nav__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 20.5h4"/></svg><span data-i18n="nav.notifs">Notifications</span><span id="notifs-badge" class="nav__badge" hidden></span></button>
-          <button class="nav__item" type="button" data-page="settings"><svg class="nav__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span data-i18n="nav.settings">Settings</span></button>
-        </nav>
-        <div id="conn" class="status" role="status"></div>
-      </aside>
+        <div class="top__right">
+          <div id="conn" class="status" role="status"></div>
+          <div id="battery" class="battery" hidden>
+            <span class="battery__text" id="battery-text"></span>
+            <span class="battery__shell" aria-hidden="true"><span class="battery__fill"></span></span>
+          </div>
+        </div>
+      </header>
 
       <main class="main">
         <div id="fatal" class="banner" role="alert" hidden></div>
 
         <section class="page" id="page-phone">
+          <!-- Until the app has told us where things stand -->
+          <div id="phone-loading" class="hero" aria-hidden="true">
+            <span class="sk sk--phone"></span>
+            <div class="hero__text">
+              <span class="sk sk--name"></span>
+              <div class="hero__actions"><span class="sk sk--btn"></span><span class="sk sk--btn"></span></div>
+            </div>
+          </div>
+
           <!-- Connected -->
           <div id="screen-panel" hidden>
             <div class="hero">
-              <div id="glyph" class="glyph" aria-hidden="true"><div class="glyph__fill"></div></div>
+              <div class="hero__art sk"><img id="phone-art" alt="" /></div>
               <div class="hero__text">
-                <h2 class="hero__name" id="phone-name"></h2>
-                <p class="hero__meta" id="battery" hidden></p>
+                <h2 class="hero__name phone-name" id="phone-name"></h2>
                 <div class="hero__actions">
                   <button id="cast" class="btn btn--primary" type="button" data-i18n="screen.cast">Control phone</button>
                   <button class="btn" type="button" data-send="files" data-i18n="files.send">Send files…</button>
                 </div>
               </div>
             </div>
+            <div class="pane glass">
             <div class="section__head">
               <div>
                 <h3 class="section__title" data-i18n="apps.title">Open one app</h3>
@@ -50,20 +61,21 @@
               <input id="app-search" class="input input--search" type="search" data-i18n-placeholder="apps.search" data-i18n-aria-label="apps.search" placeholder="Search apps" aria-label="Search apps" autocomplete="off" spellcheck="false" />
             </div>
             <div id="apps" class="apps" aria-live="polite"></div>
+            </div>
           </div>
 
           <!-- Not connected: pairing -->
-          <div id="pair-panel">
-            <div id="saved-devices-box" class="saved" hidden>
+          <div id="pair-panel" hidden>
+            <div id="saved-devices-box" class="saved pane glass" hidden>
               <h2 class="page__title" data-i18n="pair.saved_title">Saved phones</h2>
               <p class="hint" data-i18n="pair.saved_hint">Your main phone reconnects by itself on the same Wi-Fi.</p>
               <ul id="saved-devices" class="list"></ul>
             </div>
-            <details id="pair-more" open>
+            <details id="pair-more" class="pane glass" open>
               <summary class="page__title" data-i18n="pair.title">Connect your phone</summary>
               <div class="pair">
                 <div id="qr" class="pair__qr" data-i18n-aria-label="pair.qr" aria-label="Pairing QR code">
-                  <span class="pair__wait" data-i18n="pair.starting">Starting…</span>
+                  <span class="sk sk--qr"></span><span class="sr" data-i18n="pair.starting">Starting…</span>
                 </div>
                 <div class="pair__text">
                   <ol class="pair__steps">
@@ -80,7 +92,7 @@
 
         <section class="page" id="page-files" hidden>
           <h2 class="page__title" data-i18n="files.title">Files</h2>
-          <div class="send" id="send-box">
+          <div class="send glass" id="send-box">
             <p class="send__title" id="send-title"></p>
             <p class="hint" id="send-sub"></p>
             <div class="send__actions">
@@ -88,43 +100,72 @@
               <button class="btn" type="button" data-send="folder" data-i18n="files.folder">Send folder…</button>
             </div>
           </div>
-          <div class="section__head">
-            <h3 class="section__title" data-i18n="files.recent">Recent transfers</h3>
-            <button id="open-received" class="btn btn--small" type="button" data-i18n="files.open">Open received files</button>
+          <div class="pane glass">
+            <div class="section__head">
+              <h3 class="section__title" data-i18n="files.recent">Recent transfers</h3>
+              <button id="open-received" class="btn btn--small" type="button" data-i18n="files.open">Open received files</button>
+            </div>
+            <ul id="transfers" class="list"></ul>
+            <p class="empty" id="transfers-empty" data-i18n="files.empty">Nothing sent or received yet. Files from the phone are saved in Downloads/Olink.</p>
           </div>
-          <ul id="transfers" class="list"></ul>
-          <p class="empty" id="transfers-empty" data-i18n="files.empty">Nothing sent or received yet. Files from the phone are saved in Downloads/Olink.</p>
         </section>
 
         <section class="page" id="page-notifs" hidden>
           <h2 class="page__title" data-i18n="notif.title">Notifications</h2>
-          <ul id="notifs" class="list"></ul>
-          <p class="empty" id="notifs-empty" data-i18n="notif.empty">New notifications from your phone show up here.</p>
+          <div class="pane glass">
+            <ul id="notifs" class="list"></ul>
+            <p class="empty" id="notifs-empty" data-i18n="notif.empty">New notifications from your phone show up here.</p>
+          </div>
         </section>
 
         <section class="page" id="page-settings" hidden>
           <h2 class="page__title" data-i18n="settings.title">Settings</h2>
           <form id="settings-form">
-            <h3 class="section__title" data-i18n="settings.look">Look</h3>
-            <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.theme.label">Theme</div></div><div class="seg"><label><input type="radio" name="theme" value="system" /><span data-i18n="settings.theme.system">Match desktop</span></label><label><input type="radio" name="theme" value="midnight" /><span data-i18n="settings.theme.midnight">Midnight</span></label><label><input type="radio" name="theme" value="classic" /><span data-i18n="settings.theme.classic">Classic</span></label></div></div>
-            <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.language.label">Language</div></div><div class="seg"><label><input type="radio" name="language" value="system" /><span data-i18n="settings.language.system">Follow system</span></label><label><input type="radio" name="language" value="en" /><span lang="en">English</span></label><label><input type="radio" name="language" value="zh-CN" /><span lang="zh-CN">简体中文</span></label></div></div>
-
-            <h3 class="section__title" data-i18n="settings.notify.label">Clipboard and notifications</h3>
-            <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.notify.clip">Share the clipboard</span><span class="row__hint" data-i18n="settings.notify.clip_hint">Passwords from password managers are never sent.</span></span><input class="switch" type="checkbox" role="switch" name="share_clipboard" /></label>
-            <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.notify.screenshots">Copy new phone screenshots</span></span><input class="switch" type="checkbox" role="switch" name="copy_screenshots" /></label>
-            <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.notify.pictures">Copy pictures I send from the phone</span></span><input class="switch" type="checkbox" role="switch" name="copy_received_pictures" /></label>
-            <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.notify.desktop">Show phone notifications as pop-ups</span></span><input class="switch" type="checkbox" role="switch" name="desktop_notifications" /></label>
-
-            <h3 class="section__title" data-i18n="settings.screen">Phone screen</h3>
-            <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.quality.label">Quality</div><p class="row__hint" id="quality-hint"></p></div><div class="seg"><label><input type="radio" name="cast_quality" value="smooth" /><span data-i18n="settings.quality.smooth">Smooth</span></label><label><input type="radio" name="cast_quality" value="balanced" /><span data-i18n="settings.quality.balanced">Balanced</span></label><label><input type="radio" name="cast_quality" value="sharp" /><span data-i18n="settings.quality.sharp">Sharp</span></label></div></div>
-            <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.scroll.label">Touchpad and mouse wheel</div><p class="row__hint" id="scroll-hint"></p></div><div class="seg"><label><input type="radio" name="scroll_mode" value="swipe" /><span data-i18n="settings.scroll.swipe">Swipe</span></label><label><input type="radio" name="scroll_mode" value="scroll" /><span data-i18n="settings.scroll.scroll">Scroll</span></label></div></div>
-
-            <h3 class="section__title" data-i18n="settings.computer">This computer</h3>
-            <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.pc_name">Name shown on the phone</div><p class="row__hint" data-i18n="settings.pc_name_hint">Changes the next time the phone connects.</p></div><input id="pc-name" class="input" type="text" name="pc_name" maxlength="40" autocomplete="off" spellcheck="false" data-i18n-aria-label="settings.pc_name" aria-label="Name shown on the phone" /></div>
-            <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.background.login">Start when I log in</span><span class="row__hint" data-i18n="settings.background.hint">Closing the window keeps Olink in the tray. Quit it from the tray icon.</span></span><input class="switch" type="checkbox" role="switch" name="start_on_login" /></label>
+            <section class="pane glass">
+              <h3 class="section__title" data-i18n="settings.look">Look</h3>
+              <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.theme.label">Theme</div></div><div class="seg"><label><input type="radio" name="theme" value="system" /><span data-i18n="settings.theme.system">Match desktop</span></label><label><input type="radio" name="theme" value="midnight" /><span data-i18n="settings.theme.midnight">Midnight</span></label><label><input type="radio" name="theme" value="classic" /><span data-i18n="settings.theme.classic">Classic</span></label></div></div>
+              <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.backdrop.label">Background</div></div><div class="seg"><label><input type="radio" name="backdrop" value="glass" /><span data-i18n="settings.backdrop.glass">Liquid glass</span></label><label><input type="radio" name="backdrop" value="plain" /><span data-i18n="settings.backdrop.plain">Plain</span></label></div></div>
+              <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.language.label">Language</div></div><div class="seg"><label><input type="radio" name="language" value="system" /><span data-i18n="settings.language.system">Follow system</span></label><label><input type="radio" name="language" value="en" /><span lang="en">English</span></label><label><input type="radio" name="language" value="zh-CN" /><span lang="zh-CN">简体中文</span></label></div></div>
+            </section>
+            <section class="pane glass">
+              <h3 class="section__title" data-i18n="settings.notify.label">Clipboard and notifications</h3>
+              <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.notify.clip">Share the clipboard</span><span class="row__hint" data-i18n="settings.notify.clip_hint">Passwords from password managers are never sent.</span></span><input class="switch" type="checkbox" role="switch" name="share_clipboard" /></label>
+              <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.notify.screenshots">Copy new phone screenshots</span></span><input class="switch" type="checkbox" role="switch" name="copy_screenshots" /></label>
+              <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.notify.pictures">Copy pictures I send from the phone</span></span><input class="switch" type="checkbox" role="switch" name="copy_received_pictures" /></label>
+              <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.notify.desktop">Show phone notifications as pop-ups</span></span><input class="switch" type="checkbox" role="switch" name="desktop_notifications" /></label>
+            </section>
+            <section class="pane glass">
+              <h3 class="section__title" data-i18n="settings.screen">Phone screen</h3>
+              <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.quality.label">Quality</div><p class="row__hint" id="quality-hint"></p></div><div class="seg"><label><input type="radio" name="cast_quality" value="smooth" /><span data-i18n="settings.quality.smooth">Smooth</span></label><label><input type="radio" name="cast_quality" value="balanced" /><span data-i18n="settings.quality.balanced">Balanced</span></label><label><input type="radio" name="cast_quality" value="sharp" /><span data-i18n="settings.quality.sharp">Sharp</span></label></div></div>
+              <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.scroll.label">Touchpad and mouse wheel</div><p class="row__hint" id="scroll-hint"></p></div><div class="seg"><label><input type="radio" name="scroll_mode" value="swipe" /><span data-i18n="settings.scroll.swipe">Swipe</span></label><label><input type="radio" name="scroll_mode" value="scroll" /><span data-i18n="settings.scroll.scroll">Scroll</span></label></div></div>
+            </section>
+            <section class="pane glass">
+              <h3 class="section__title" data-i18n="settings.computer">This computer</h3>
+              <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.pc_name">Name shown on the phone</div><p class="row__hint" data-i18n="settings.pc_name_hint">Changes the next time the phone connects.</p></div><input id="pc-name" class="input" type="text" name="pc_name" maxlength="40" autocomplete="off" spellcheck="false" data-i18n-aria-label="settings.pc_name" aria-label="Name shown on the phone" /></div>
+              <label class="row"><span class="row__text"><span class="row__label" data-i18n="settings.background.login">Start when I log in</span><span class="row__hint" data-i18n="settings.background.hint">Closing the window keeps Olink in the tray. Quit it from the tray icon.</span></span><input class="switch" type="checkbox" role="switch" name="start_on_login" /></label>
+            </section>
           </form>
         </section>
       </main>
+
+      <nav class="nav glass" data-i18n-aria-label="nav.label" aria-label="Pages">
+        <button class="nav__item" type="button" data-page="phone" data-i18n-title="nav.phone" title="Phone">
+          <svg class="nav__icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+          <span class="nav__label"><span data-i18n="nav.phone">Phone</span></span>
+        </button>
+        <button class="nav__item" type="button" data-page="files" data-i18n-title="nav.files" title="Files">
+          <svg class="nav__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span id="files-badge" class="nav__badge" hidden></span>
+          <span class="nav__label"><span data-i18n="nav.files">Files</span></span>
+        </button>
+        <button class="nav__item" type="button" data-page="notifs" data-i18n-title="nav.notifs" title="Notifications">
+          <svg class="nav__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 20.5h4"/></svg><span id="notifs-badge" class="nav__badge" hidden></span>
+          <span class="nav__label"><span data-i18n="nav.notifs">Notifications</span></span>
+        </button>
+        <button class="nav__item" type="button" data-page="settings" data-i18n-title="nav.settings" title="Settings">
+          <svg class="nav__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+          <span class="nav__label"><span data-i18n="nav.settings">Settings</span></span>
+        </button>
+      </nav>
     </div>
 
     <dialog id="welcome" class="dialog" aria-labelledby="welcome-title">
@@ -148,7 +189,7 @@
       <div class="dialog__body">
         <h2 id="pair-ask-title" class="dialog__title" data-i18n="pair.ask.title">Allow this phone to connect?</h2>
         <div class="who">
-          <div class="who__name" id="pair-ask-name"></div>
+          <div class="who__name phone-name" id="pair-ask-name"></div>
           <div class="who__meta" id="pair-ask-meta"></div>
         </div>
         <p class="hint" data-i18n="pair.ask.hint">

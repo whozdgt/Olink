@@ -4,7 +4,6 @@
     "tagline": "在 Linux 上使用你的手机"
   },
   "conn": {
-    "on": "已连接",
     "off": "未连接",
     "peer": "手机地址 {{peer}}"
   },
@@ -85,6 +84,11 @@
       "system": "跟随桌面",
       "midnight": "Midnight",
       "classic": "Classic"
+    },
+    "backdrop": {
+      "label": "背景",
+      "glass": "液态玻璃",
+      "plain": "纯色"
     },
     "quality": {
       "label": "画质",

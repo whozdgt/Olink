@@ -5,18 +5,21 @@ framework, no build step, no bundler: what's in `src/` is what runs.
 
 | File | What it is |
 |---|---|
-| `src/index.html` | A sidebar and four pages, one shown at a time: Phone (the connected phone and its apps, or saved phones and the pairing QR code), Files, Notifications, Settings. Also the first-start and pairing dialogs, the drop overlay and the toast. Static text is marked with `data-i18n` |
+| `src/index.html` | A bar at the bottom and four pages, one shown at a time: Phone (the connected phone and its apps, or saved phones and the pairing QR code), Files, Notifications, Settings. Also the first-start and pairing dialogs, the drop overlay and the toast. Static text is marked with `data-i18n` |
 | `src/main.js` | All behaviour (ES module) |
+| `src/phones.js` | Picks the picture for a phone from its name and model code: a bar, fold or flip shape, in one colour per brand (`src/assets/phones/`, our own Blender renders of generic phones, not copies of real models) |
+| `src/demo.js` | Sample data for the browser preview; the app never loads it. Its apps and icons are made up |
 | `src/i18n.js` | Loads `src/locales/<lang>.json` and fills the page. `t(key, vars)` for text built in script |
 | `src/locales/` | i18next JSON catalogs (`en`, `zh-CN`). The Rust backend embeds the same files. See `src/locales/README.md` |
 | `src/styles.css` | All styling, in the design language of [Streamline](https://github.com/whozdgt/streamline): CSS variables on `:root` are the dark **Midnight** theme, and `prefers-color-scheme: light` swaps in **Classic** |
-| `src/assets/` | The icon: `olink.svg` (Midnight) and `olink-classic.svg` (Classic); the sidebar's `<picture>` picks one with the theme |
-| `src/fonts/` | Optional Inter font (falls back to the system UI font) |
+| `src/assets/` | The icon: `olink.svg` (Midnight) and `olink-classic.svg` (Classic); the top bar's `<picture>` picks one with the theme. `glass-midnight.webp` and `glass-classic.webp` are the Liquid glass backgrounds |
+| `src/fonts/` | TeX Gyre Heros Bold for the phone's name, and optionally Inter (falls back to the system UI font). See `src/fonts/README.md` |
 
 Preview it in any browser without the app: serve `src/` (for example
 `python3 -m http.server -d src`) and open `index.html#demo`, which fills the
 page with sample data (connected phone, apps, transfers, notifications).
-`#demo-off` shows saved phones with none connected.
+`#demo-off` shows saved phones with none connected, `#demo-loading` the
+skeletons.
 Without `#demo` it shows the "Connect your phone" state. In the browser,
 Follow system uses the browser's language; in the app it uses the locale
 the backend resolved.
@@ -40,6 +43,14 @@ the backend resolved.
   Adding a language is described in `src/locales/README.md`.
 - **The page never handles file paths.** "Send files…" and drag and drop
   are done by the app's Rust side; the page only asks for the picker.
+- **App icons are the phone's own.** They arrive in the `apps` event as the
+  phone's system draws them, theme included. Show them as they are: no mask,
+  no tint, no letters in their place.
+- **Skeletons only while something is really on its way**, and never longer
+  than `SKELETON_MS`.
+- **Nothing moves while the window is idle.** The glass drifts when the page
+  changes, pills and switches move when they're toggled. All of it stops
+  with the desktop's reduced-motion setting.
 - Keep the element ids that `main.js` looks up (or change both together).
 
 ## Talking to the app
@@ -54,7 +65,7 @@ the backend resolved.
 | `pick_files_to_send` | `{ folders: bool }` | Open the file / folder picker and send what's picked |
 | `cancel_transfer` | `{ id }` | Stop a transfer to the phone |
 | `open_received_folder` | – | Open `~/Downloads/Olink` |
-| `get_settings` / `set_settings` | `{ settings }` | `cast_quality` (`smooth`/`balanced`/`sharp`), `scroll_mode` (`swipe`/`scroll`), `desktop_notifications`, `share_clipboard`, `start_on_login` (booleans), `theme` (`system`/`midnight`/`classic`), `language` (`system`/`en`/`zh-CN`), `pc_name` (text, ≤ 40 characters, no control characters; empty = the computer's name), `setup_done` (the first-start language welcome was answered; send it back unchanged). `get_settings` also returns `computer_name` (the name field's placeholder) and `effective_language` (`en` or `zh-CN`, after resolving `system`) |
+| `get_settings` / `set_settings` | `{ settings }` | `cast_quality` (`smooth`/`balanced`/`sharp`), `scroll_mode` (`swipe`/`scroll`), `desktop_notifications`, `share_clipboard`, `start_on_login` (booleans), `theme` (`system`/`midnight`/`classic`), `backdrop` (`glass`/`plain`), `language` (`system`/`en`/`zh-CN`), `pc_name` (text, ≤ 40 characters, no control characters; empty = the computer's name), `setup_done` (the first-start language welcome was answered; send it back unchanged). `get_settings` also returns `computer_name` (the name field's placeholder) and `effective_language` (`en` or `zh-CN`, after resolving `system`) |
 | `answer_pairing` | `{ id, allow }` | Answer "Allow this phone to connect?" |
 | `ui_log` | `{ msg }` | Write a line to the app's log |
 

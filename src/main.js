@@ -9,13 +9,13 @@
 // i18n.js builds as elements (see applyDom).
 //
 // In a plain browser (no Tauri) the page shows sample data when opened with
-// #demo (or #demo-off: not connected), so the layout can be previewed.
+// #demo (see demo.js), so the layout can be previewed.
 
 import { applyDom, t, useLocale } from "./i18n.js";
+import { phonePicture } from "./phones.js";
 
 const tauri = window.__TAURI__;
 const core = tauri?.core;
-const DEMO = !core && location.hash.startsWith("#demo");
 
 function uiLog(msg) {
   try { core?.invoke("ui_log", { msg: String(msg) }); } catch (_) {}
@@ -24,7 +24,7 @@ window.addEventListener("error", (e) => uiLog(`error: ${e.message} @ ${e.filenam
 window.addEventListener("unhandledrejection", (e) => uiLog(`rejection: ${e.reason}`));
 
 async function invoke(cmd, args) {
-  if (!core) return demo(cmd, args);
+  if (!core) return (await import("./demo.js")).demo(cmd, args);
   return core.invoke(cmd, args);
 }
 
@@ -83,49 +83,80 @@ let computerName = "";
 // The first-start welcome was answered (kept so saving Settings doesn't undo it).
 let setupDone = true;
 
-// The phone's own name, if it's one we have saved (the connection itself only
-// tells us its address).
-function phoneName() {
-  const d = pairedDevices.find((x) => x.peer_ip && x.peer_ip === peerLabel);
-  return d?.name || t("phone.unnamed");
+// Skeletons (grey shapes where something is about to appear) show only while
+// we're really waiting, and never for longer than this.
+const SKELETON_MS = 8000;
+let booting = true; // until the app has told us where things stand
+let waiting = false; // just connected: battery and apps are on their way
+let waitTimer = 0;
+
+function setWaiting(on) {
+  clearTimeout(waitTimer);
+  waiting = on;
+  if (on) waitTimer = setTimeout(() => { waiting = false; renderBattery(); renderApps(); }, SKELETON_MS);
 }
 
-function renderStatus() {
+// The connected phone, if it's one we have saved (the connection itself only
+// tells us its address).
+const currentPhone = () => pairedDevices.find((x) => x.peer_ip && x.peer_ip === peerLabel);
+
+function renderPhone() {
+  const phone = currentPhone();
+  const name = phone?.name || t("phone.unnamed");
+  $("phone-name").textContent = name;
   const box = $("conn");
-  box.replaceChildren(el("span", "status__text", connected ? phoneName() : t("conn.off")));
-  if (connected) box.append(el("span", "status__sub", batteryState ? t("battery.level", { level: batteryState.level }) : t("conn.on")));
+  box.replaceChildren(el("span", connected ? "phone-name" : "", connected ? name : t("conn.off")));
   box.dataset.on = String(connected);
   box.title = connected && peerLabel ? t("conn.peer", { peer: peerLabel }) : "";
-  $("phone-name").textContent = phoneName();
+  if (!connected) return;
+  const img = $("phone-art");
+  const { src, shape } = phonePicture(phone);
+  if (img.getAttribute("src") === src) return;
+  img.parentElement.classList.add("sk");
+  img.parentElement.dataset.shape = shape;
+  img.src = src;
 }
+$("phone-art").addEventListener("load", (e) => e.target.parentElement.classList.remove("sk"));
 
 function setConnected(on, peer) {
   connected = on;
   peerLabel = peer || "";
-  $("pair-panel").hidden = on;
+  $("phone-loading").hidden = !booting || on;
+  $("pair-panel").hidden = on || booting;
   $("screen-panel").hidden = !on;
+  $("conn").hidden = booting;
   if (!on) {
     batteryState = null;
-    $("battery").hidden = true;
+    setWaiting(false);
     setCasting(false);
   }
   for (const b of document.querySelectorAll("[data-send]")) b.disabled = !on;
   $("send-title").textContent = t(on ? "files.drop" : "files.offline");
   $("send-sub").textContent = t(on ? "files.drop_sub" : "files.offline_sub");
   $("send-box").classList.toggle("send--off", !on);
-  renderStatus();
+  renderPhone();
+  renderBattery();
+}
+
+function renderBattery() {
+  const b = $("battery");
+  const loading = connected && waiting && !batteryState;
+  b.hidden = !connected || !(batteryState || loading);
+  b.classList.toggle("battery--loading", loading);
+  $("battery-text").classList.toggle("sk", loading);
+  if (loading) $("battery-text").textContent = "";
+  if (!batteryState) return;
+  const { level, charging } = batteryState;
+  b.classList.toggle("battery--low", level <= 15 && !charging);
+  b.classList.toggle("battery--charging", charging);
+  b.style.setProperty("--level", `${Math.max(0, Math.min(100, level))}%`);
+  $("battery-text").textContent = t("battery.level", { level });
+  b.title = t(charging ? "battery.charging" : "battery.full", { level });
 }
 
 function setBattery(level, charging) {
   batteryState = { level, charging };
-  const low = level <= 15 && !charging;
-  const b = $("battery");
-  b.hidden = false;
-  b.textContent = t(charging ? "battery.charging" : "battery.full", { level });
-  b.classList.toggle("hero__meta--low", low);
-  $("glyph").style.setProperty("--level", `${Math.max(0, Math.min(100, level))}%`);
-  $("glyph").classList.toggle("glyph--low", low);
-  renderStatus();
+  renderBattery();
 }
 
 function setCasting(on) {
@@ -150,6 +181,8 @@ async function showPage(name) {
     }
   }
   page = name;
+  // The glass behind drifts to a new spot for each page (styles.css).
+  document.body.dataset.page = name;
   for (const p of document.querySelectorAll(".page")) p.hidden = p.id !== `page-${name}`;
   for (const b of document.querySelectorAll(".nav__item")) {
     if (b.dataset.page === name) b.setAttribute("aria-current", "page");
@@ -157,6 +190,7 @@ async function showPage(name) {
   }
   if (name === "notifs") unread = 0;
   renderBadges();
+  placeThumbs();
   document.querySelector(".main").scrollTop = 0;
 }
 
@@ -197,7 +231,7 @@ function appTile(a) {
     img.loading = "lazy";
     b.appendChild(img);
   } else {
-    b.appendChild(el("span", "tile__icon tile__icon--letter", appName(a).charAt(0).toUpperCase()));
+    b.appendChild(el("span", "tile__icon tile__icon--none")); // the phone sent no picture
   }
   b.appendChild(el("span", "tile__name", appName(a)));
   b.addEventListener("click", () => castApp(a));
@@ -209,6 +243,20 @@ function renderApps() {
   const q = $("app-search").value.trim().toLowerCase();
   const match = (a) => !q || appName(a).toLowerCase().includes(q) || a.pkg.toLowerCase().includes(q);
   box.replaceChildren();
+  // The full list, with the phone's own icons, comes a moment after connecting.
+  const loading = waiting && !apps.some((a) => a.icon);
+  box.setAttribute("aria-busy", String(loading));
+  $("app-search").disabled = loading;
+  if (loading) {
+    const grid = el("div", "apps__grid");
+    for (let i = 0; i < 14; i++) {
+      const tile = el("div", "tile tile--loading");
+      tile.append(el("span", "tile__icon sk"), el("span", "sk sk--label"));
+      grid.appendChild(tile);
+    }
+    box.append(el("span", "sr", t("apps.waiting")), grid);
+    return;
+  }
   if (!apps.length) {
     box.appendChild(el("p", "empty", t("apps.waiting")));
     return;
@@ -348,7 +396,7 @@ function renderPairedDevices() {
     const li = el("li", "saved-device");
     const info = el("div", "saved-device__info");
     const head = el("div", "saved-device__head");
-    head.appendChild(el("span", "saved-device__name", d.name || t("pair.ask.unknown")));
+    head.appendChild(el("span", "saved-device__name phone-name", d.name || t("pair.ask.unknown")));
     if (d.primary) {
       head.appendChild(el("span", "tag", t("pair.main_badge")));
     }
@@ -398,7 +446,10 @@ function renderPairedDevices() {
     });
     actions.appendChild(forgetBtn);
 
-    li.append(info, actions);
+    const art = el("img", "saved-device__art");
+    art.src = phonePicture(d).src;
+    art.alt = "";
+    li.append(art, info, actions);
     ul.appendChild(li);
   }
 }
@@ -416,7 +467,9 @@ function onEvent(ev) {
     case "connected":
       $("fatal").hidden = true;
       $("fatal").textContent = "";
+      setWaiting(true);
       setConnected(true, ev.peer);
+      renderApps();
       toast(t("toast.connected"));
       break;
     case "disconnected":
@@ -456,7 +509,7 @@ function onEvent(ev) {
     case "paired_devices":
       pairedDevices = ev.devices || [];
       renderPairedDevices();
-      renderStatus();
+      renderPhone();
       break;
   }
 }
@@ -552,6 +605,19 @@ const settingsForm = $("settings-form");
 // Enter in the name field must not reload the page.
 settingsForm.addEventListener("submit", (e) => e.preventDefault());
 
+// Side-by-side choices: the highlight is one piece that slides to the pick.
+for (const seg of document.querySelectorAll(".seg")) seg.prepend(el("span", "seg__thumb"));
+function placeThumbs() {
+  for (const seg of document.querySelectorAll(".seg")) {
+    const label = seg.querySelector("input:checked")?.parentElement;
+    if (!label?.offsetWidth) continue; // nothing picked, or the page isn't showing
+    const thumb = seg.firstElementChild;
+    thumb.style.width = `${label.offsetWidth}px`;
+    thumb.style.transform = `translateX(${label.offsetLeft}px)`;
+  }
+}
+window.addEventListener("resize", placeThumbs);
+
 // The one line under a choice says what the picked option means.
 function renderSettingsHints() {
   const f = settingsForm.elements;
@@ -572,6 +638,7 @@ function readSettingsForm() {
     copy_received_pictures: f.copy_received_pictures.checked,
     start_on_login: f.start_on_login.checked,
     theme: f.theme.value || "system",
+    backdrop: f.backdrop.value || "glass",
     pc_name: f.pc_name.value.trim(),
     language: f.language.value || "system",
     setup_done: setupDone,
@@ -588,6 +655,7 @@ function fillSettingsForm(s) {
   f.copy_received_pictures.checked = !!s.copy_received_pictures;
   f.start_on_login.checked = !!s.start_on_login;
   f.theme.value = s.theme || "system";
+  f.backdrop.value = s.backdrop || "glass";
   f.pc_name.value = s.pc_name || "";
   f.language.value = s.language || "system";
   computerName = s.computer_name || "";
@@ -597,9 +665,11 @@ function fillSettingsForm(s) {
 }
 
 // Settings → Look: "system" leaves it to prefers-color-scheme; the other
-// two force a theme (styles.css keys on <html data-theme>), header icon too.
-function applyTheme(theme) {
+// two force a theme (styles.css keys on <html data-theme>), header icon too. The background
+// (glass or plain) is separate: <html data-bg>.
+function applyTheme(theme, backdrop) {
   const root = document.documentElement;
+  root.dataset.bg = backdrop === "plain" ? "plain" : "glass";
   if (theme === "midnight" || theme === "classic") root.dataset.theme = theme;
   else delete root.dataset.theme;
   const light = $("brand-light");
@@ -642,7 +712,8 @@ async function applyLanguage(s) {
 
 settingsForm.addEventListener("change", async () => {
   const form = readSettingsForm();
-  applyTheme(form.theme);
+  applyTheme(form.theme, form.backdrop);
+  placeThumbs();
   renderSettingsHints();
   try {
     await invoke("set_settings", { settings: form });
@@ -674,6 +745,7 @@ function refreshDynamic() {
   renderPairedDevices();
   renderSettingsHints();
   renderBadges();
+  placeThumbs();
   if (pairAsk) pairAsk.render();
   if ($("pc-name")) $("pc-name").placeholder = computerName;
   renderDrop();
@@ -697,70 +769,13 @@ function setupDrop() {
   });
 }
 
-// ---- Demo (browser preview only) ---------------------------------------------------------
-
-let demoSettings = {
-  cast_quality: "balanced",
-  scroll_mode: "swipe",
-  desktop_notifications: true,
-  share_clipboard: true,
-  copy_screenshots: true,
-  copy_received_pictures: true,
-  start_on_login: true,
-  theme: "system",
-  pc_name: "",
-  language: "system",
-  setup_done: false,
-  computer_name: "my-computer",
-};
-function demo(cmd, args) {
-  if (cmd === "get_settings") {
-    const language = demoSettings.language || "system";
-    const effective_language = language === "en" || language === "zh-CN" ? language : browserLanguage();
-    return { ...demoSettings, language, effective_language };
-  }
-  if (cmd === "set_settings") {
-    demoSettings = { ...demoSettings, ...args.settings };
-    return null;
-  }
-  if (cmd === "phone_state") {
-    if (!DEMO) return [];
-    const app = (pkg, name, recent = false) => ({ pkg, name, icon: "", recent });
-    const devices = { kind: "paired_devices", devices: [
-      { device_id: "0A1B2C3D4E5F", name: "Find X9 Ultra", model: "", peer_ip: "192.168.1.20", primary: true },
-      { device_id: "0A1B2C3D4E60", name: "Nord CE5", model: "", peer_ip: "192.168.1.31", primary: false },
-    ] };
-    if (location.hash === "#demo-off") return [devices];
-    return [
-      devices,
-      { kind: "connected", peer: "192.168.1.20" },
-      { kind: "battery", level: 82, charging: true },
-      { kind: "apps", apps: [
-        app("com.whatsapp", "WhatsApp", true), app("com.spotify.music", "Spotify", true),
-        app("com.android.chrome", "Chrome"), app("com.google.android.youtube", "YouTube"),
-        app("com.instagram.android", "Instagram"), app("org.telegram.messenger", "Telegram"),
-        app("com.google.android.apps.maps", "Maps"), app("com.coloros.gallery3d", "Photos"),
-        app("com.netflix.mediaclient", "Netflix"), app("com.discord", "Discord"),
-      ] },
-      { kind: "transfer", id: "1", outgoing: true, state: "sending", files: ["holiday-video.mp4"], bytes: 734003200, done: 301989888 },
-      { kind: "transfer", id: "2", outgoing: false, state: "done", files: ["IMG_2041.jpg", "IMG_2042.jpg", "IMG_2043.jpg"], bytes: 9437184, done: 9437184 },
-      { kind: "notification", app: "WhatsApp", title: "Sam", text: "Are you still coming tonight?" },
-      { kind: "notification", app: "Calendar", title: "Dentist", text: "Tomorrow at 09:30" },
-    ];
-  }
-  if (cmd === "start_cast" || cmd === "pick_files_to_send" || cmd === "open_received_folder") {
-    throw new Error(t("demo.need_app"));
-  }
-  return null;
-}
-
 (async function init() {
   let settings = null;
   try {
     settings = await invoke("get_settings");
   } catch (_) {}
   if (settings) {
-    applyTheme(settings.theme);
+    applyTheme(settings.theme, settings.backdrop);
     computerName = settings.computer_name || "";
   }
   try {
@@ -776,5 +791,10 @@ function demo(cmd, args) {
   if (tauri?.event) {
     await tauri.event.listen("phone", (e) => onEvent(e.payload));
   }
-  for (const ev of await invoke("phone_state")) onEvent(ev);
+  try {
+    for (const ev of await invoke("phone_state")) onEvent(ev);
+  } finally {
+    booting = false;
+    setConnected(connected, peerLabel);
+  }
 })();
