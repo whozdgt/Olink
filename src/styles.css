@@ -413,7 +413,7 @@ h1, h2, h3, h4, p { margin: 0; }
   animation: shine 1500ms linear infinite;
 }
 @keyframes shine { to { background-position: -50% 0; } }
-.sk--phone { width: 122px; height: 236px; margin: 7px 11px; border-radius: 24px; }
+.sk--phone { width: 122px; height: 236px; margin: 7px 11px; border-radius: 24px; transform: rotate(15deg); }
 .sk--name { width: 240px; height: 40px; border-radius: 12px; }
 .sk--btn { width: 132px; height: 42px; border-radius: 21px; }
 .sk--label { width: 52px; height: 9px; margin: 4px 0; border-radius: 5px; }
@@ -540,19 +540,23 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* ---- Phone page ---- */
 
-.hero { display: flex; align-items: center; justify-content: center; gap: 34px; padding: 4px 0 24px; }
+.hero { display: flex; align-items: center; justify-content: center; gap: 38px; padding: 12px 0 34px; }
 .hero__text { min-width: 0; }
 .hero__name { font-size: 46px; letter-spacing: -0.025em; line-height: 1.05; overflow-wrap: anywhere; }
 .hero__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
 .hero__art { flex: none; position: relative; height: 250px; padding: 0; border: 0; border-radius: 18px; background: none; animation: none; cursor: pointer; }
 .hero__art:disabled { cursor: default; }
-.hero__art img { display: block; height: 100%; width: auto; max-width: 300px; object-fit: contain; transition: opacity 320ms, transform 420ms var(--spring); }
-.hero__art:hover:not(:disabled) img { transform: scale(1.025); }
+/* The phone leans toward its name, and tips into place when it appears. */
+.hero__art { --lean: 15deg; }
+.hero__art[data-shape="fold"], .hero__art[data-shape="flip"] { --lean: 8deg; }
+.hero__art img { display: block; height: 100%; width: auto; max-width: 300px; object-fit: contain; transform: rotate(var(--lean)); transition: opacity 320ms, transform 620ms var(--spring); }
+.hero__art .is-photo { --lean: 0deg; }
+.hero__art:hover:not(:disabled) img { transform: rotate(var(--lean)) scale(1.025); }
 .is-photo { border-radius: 14px; }
 .hero__pencil {
   position: absolute;
-  right: -6px;
-  bottom: 8px;
+  right: 22px;
+  bottom: -4px;
   width: 34px;
   height: 34px;
   padding: 8px;
@@ -568,7 +572,7 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .hero__art:is(:hover, :focus-visible):not(:disabled) .hero__pencil { opacity: 1; transform: none; }
 .hero__art.sk { width: 143px; }
-.hero__art.sk img { opacity: 0; }
+.hero__art.sk img { opacity: 0; transform: none; }
 
 .apps__group { font-size: 12px; font-weight: 500; color: var(--ink-soft); margin: 12px 0 2px; }
 .apps__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 4px; margin-inline: -8px; }
