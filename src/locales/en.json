@@ -252,5 +252,22 @@
   },
   "phone": {
     "unnamed": "Your phone"
+  },
+  "picture": {
+    "title": "Phone picture",
+    "open": "Change…",
+    "change": "Change picture",
+    "colour": "Colour",
+    "colours": {
+      "green": "Green",
+      "red": "Red",
+      "amber": "Amber",
+      "orange": "Orange"
+    },
+    "hint": "Pick a colour, or use your own picture. A PNG with a clear background looks best. It stays on this computer.",
+    "choose": "Choose picture…",
+    "done": "Done",
+    "unreadable": "Couldn't open that picture. Try a PNG or JPEG.",
+    "not_saved": "Couldn't save that picture. Try a smaller one."
   }
 }

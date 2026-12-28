@@ -7,7 +7,7 @@ framework, no build step, no bundler: what's in `src/` is what runs.
 |---|---|
 | `src/index.html` | A bar at the bottom and four pages, one shown at a time: Phone (the connected phone and its apps, or saved phones and the pairing QR code), Files, Notifications, Settings. Also the first-start and pairing dialogs, the drop overlay and the toast. Static text is marked with `data-i18n` |
 | `src/main.js` | All behaviour (ES module) |
-| `src/phones.js` | Picks the picture for a phone from its name and model code: a bar, fold or flip shape, in one colour per brand (`src/assets/phones/`, our own Blender renders of generic phones, not copies of real models) |
+| `src/phones.js` | Picks the picture for a phone: the user's own (kept in the window's `localStorage`, never sent anywhere), or a bar, fold or flip shape from its name and model code, in a colour the user picked or one per brand (`src/assets/phones/`, our own Blender renders of generic phones, not copies of real models) |
 | `src/demo.js` | Sample data for the browser preview; the app never loads it. Its apps and icons are made up |
 | `src/i18n.js` | Loads `src/locales/<lang>.json` and fills the page. `t(key, vars)` for text built in script |
 | `src/locales/` | i18next JSON catalogs (`en`, `zh-CN`). The Rust backend embeds the same files. See `src/locales/README.md` |
@@ -42,7 +42,8 @@ the backend resolved.
   The page sets `<html lang>` to the catalog in use (`en` or `zh-CN`).
   Adding a language is described in `src/locales/README.md`.
 - **The page never handles file paths.** "Send files…" and drag and drop
-  are done by the app's Rust side; the page only asks for the picker.
+  are done by the app's Rust side; the page only asks for the picker. (A
+  phone's picture is the one file the page reads itself: contents only.)
 - **App icons are the phone's own.** They arrive in the `apps` event as the
   phone's system draws them, theme included. Show them as they are: no mask,
   no tint, no letters in their place.

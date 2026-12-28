@@ -147,6 +147,7 @@ MIT, see [LICENSE](LICENSE).
 
 The phone's name is set in TeX Gyre Heros Bold ([GUST Font License](src/fonts/TeXGyreHeros-LICENSE.txt)).
 The phone pictures are Olink's own renders of generic phones, not of real models.
+Click the phone in the app to change its colour or use your own picture.
 
 ## Legal
 

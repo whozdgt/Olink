@@ -252,5 +252,22 @@
   },
   "phone": {
     "unnamed": "你的手机"
+  },
+  "picture": {
+    "title": "手机图片",
+    "open": "更改…",
+    "change": "更改图片",
+    "colour": "颜色",
+    "colours": {
+      "green": "绿色",
+      "red": "红色",
+      "amber": "琥珀色",
+      "orange": "橙色"
+    },
+    "hint": "选择一种颜色，或使用你自己的图片。透明背景的 PNG 效果最好。图片只保存在这台电脑上。",
+    "choose": "选择图片…",
+    "done": "完成",
+    "unreadable": "无法打开该图片，请尝试 PNG 或 JPEG。",
+    "not_saved": "无法保存该图片，请尝试更小的图片。"
   }
 }

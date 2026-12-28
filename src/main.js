@@ -12,7 +12,7 @@
 // #demo (see demo.js), so the layout can be previewed.
 
 import { applyDom, t, useLocale } from "./i18n.js";
-import { phonePicture } from "./phones.js";
+import { COLOURS, choosePicture, forgetPicture, phonePicture, readPicture } from "./phones.js";
 
 const tauri = window.__TAURI__;
 const core = tauri?.core;
@@ -108,9 +108,12 @@ function renderPhone() {
   box.replaceChildren(el("span", connected ? "phone-name" : "", connected ? name : t("conn.off")));
   box.dataset.on = String(connected);
   box.title = connected && peerLabel ? t("conn.peer", { peer: peerLabel }) : "";
+  $("phone-edit").disabled = !phone;
+  $("picture-row").hidden = !(phone || pairedDevices.length);
   if (!connected) return;
   const img = $("phone-art");
-  const { src, shape } = phonePicture(phone);
+  const { src, shape, photo } = phonePicture(phone);
+  img.classList.toggle("is-photo", photo);
   if (img.getAttribute("src") === src) return;
   img.parentElement.classList.add("sk");
   img.parentElement.dataset.shape = shape;
@@ -440,19 +443,93 @@ function renderPairedDevices() {
     forgetBtn.addEventListener("click", async () => {
       try {
         await invoke("forget_device", { deviceId: d.device_id });
+        forgetPicture(d.device_id);
       } catch (e) {
         fail(e);
       }
     });
     actions.appendChild(forgetBtn);
 
-    const art = el("img", "saved-device__art");
-    art.src = phonePicture(d).src;
-    art.alt = "";
+    const art = el("button", "saved-device__art");
+    art.type = "button";
+    art.title = t("picture.change");
+    art.setAttribute("aria-label", t("picture.change"));
+    art.addEventListener("click", () => openPicture(d));
+    const img = el("img");
+    const picture = phonePicture(d);
+    img.src = picture.src;
+    img.alt = "";
+    img.classList.toggle("is-photo", picture.photo);
+    art.append(img);
     li.append(art, info, actions);
     ul.appendChild(li);
   }
 }
+
+// ---- A phone's picture: a colour of our render, or the user's own ---------------
+
+let pictureOf = null;
+
+function renderPicture() {
+  const { src, colour, shape, photo } = phonePicture(pictureOf);
+  $("picture-preview").src = src;
+  $("picture-preview").classList.toggle("is-photo", photo);
+  $("picture-colours").replaceChildren(...COLOURS.map((c) => {
+    const label = el("label", "swatch");
+    label.title = t(`picture.colours.${c}`);
+    const input = el("input");
+    input.type = "radio";
+    input.name = "phone_colour";
+    input.value = c;
+    input.checked = c === colour;
+    input.setAttribute("aria-label", label.title);
+    const img = el("img");
+    img.src = `./assets/phones/${shape}-${c}.webp`;
+    img.alt = "";
+    label.append(input, img);
+    return label;
+  }));
+}
+
+function savePicture(choice) {
+  try {
+    choosePicture(pictureOf.device_id, choice);
+  } catch (e) {
+    uiLog(`picture: ${e}`);
+    toast(t("picture.not_saved"), "error");
+  }
+  $("picture-preview").src = phonePicture(pictureOf).src;
+  $("picture-preview").classList.toggle("is-photo", phonePicture(pictureOf).photo);
+  renderPhone();
+  renderPairedDevices();
+}
+
+function openPicture(phone) {
+  if (!phone) return;
+  pictureOf = phone;
+  renderPicture();
+  $("picture").showModal();
+}
+
+$("phone-edit").addEventListener("click", () => openPicture(currentPhone()));
+$("picture-open").addEventListener("click", () => openPicture(currentPhone() || pairedDevices[0]));
+$("picture-colours").addEventListener("change", (e) => savePicture({ colour: e.target.value }));
+$("picture-choose").addEventListener("click", () => $("picture-file").click());
+$("picture-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = ""; // so the same file can be picked again
+  if (!file) return;
+  let picture;
+  try {
+    picture = await readPicture(file);
+  } catch (err) {
+    uiLog(`picture: ${err}`);
+    toast(t("picture.unreadable"), "error");
+    return;
+  }
+  savePicture(picture);
+  renderPicture();
+});
 
 function onEvent(ev) {
   switch (ev.kind) {
@@ -747,6 +824,7 @@ function refreshDynamic() {
   renderBadges();
   placeThumbs();
   if (pairAsk) pairAsk.render();
+  if (pictureOf && $("picture").open) renderPicture();
   if ($("pc-name")) $("pc-name").placeholder = computerName;
   renderDrop();
 }

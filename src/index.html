@@ -43,7 +43,10 @@
           <!-- Connected -->
           <div id="screen-panel" hidden>
             <div class="hero">
-              <div class="hero__art sk"><img id="phone-art" alt="" /></div>
+              <button id="phone-edit" class="hero__art sk" type="button" data-i18n-title="picture.change" data-i18n-aria-label="picture.change" title="Change picture" aria-label="Change picture">
+                <img id="phone-art" alt="" />
+                <svg class="hero__pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16.5 4.5a1.8 1.8 0 0 1 2.6 0l.4.4a1.8 1.8 0 0 1 0 2.6L9 18Z"/></svg>
+              </button>
               <div class="hero__text">
                 <h2 class="hero__name phone-name" id="phone-name"></h2>
                 <div class="hero__actions">
@@ -125,6 +128,7 @@
               <h3 class="section__title" data-i18n="settings.look">Look</h3>
               <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.theme.label">Theme</div></div><div class="seg"><label><input type="radio" name="theme" value="system" /><span data-i18n="settings.theme.system">Match desktop</span></label><label><input type="radio" name="theme" value="midnight" /><span data-i18n="settings.theme.midnight">Midnight</span></label><label><input type="radio" name="theme" value="classic" /><span data-i18n="settings.theme.classic">Classic</span></label></div></div>
               <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.backdrop.label">Background</div></div><div class="seg"><label><input type="radio" name="backdrop" value="glass" /><span data-i18n="settings.backdrop.glass">Liquid glass</span></label><label><input type="radio" name="backdrop" value="plain" /><span data-i18n="settings.backdrop.plain">Plain</span></label></div></div>
+              <div class="row" id="picture-row" hidden><div class="row__text"><div class="row__label" data-i18n="picture.title">Phone picture</div></div><button id="picture-open" class="btn btn--small" type="button" data-i18n="picture.open">Change…</button></div>
               <div class="row"><div class="row__text"><div class="row__label" data-i18n="settings.language.label">Language</div></div><div class="seg"><label><input type="radio" name="language" value="system" /><span data-i18n="settings.language.system">Follow system</span></label><label><input type="radio" name="language" value="en" /><span lang="en">English</span></label><label><input type="radio" name="language" value="zh-CN" /><span lang="zh-CN">简体中文</span></label></div></div>
             </section>
             <section class="pane glass">
@@ -181,6 +185,20 @@
         <p class="hint" data-i18n="welcome.hint">You can change it later in Settings.</p>
         <div class="dialog__actions">
           <button class="btn btn--primary" value="done" data-i18n="welcome.continue">Continue</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="picture" class="dialog" aria-labelledby="picture-title">
+      <form method="dialog" class="dialog__body">
+        <h2 id="picture-title" class="dialog__title" data-i18n="picture.title">Phone picture</h2>
+        <div class="picture__stage"><img id="picture-preview" alt="" /></div>
+        <div class="swatches" id="picture-colours" role="radiogroup" data-i18n-aria-label="picture.colour" aria-label="Colour"></div>
+        <p class="hint" data-i18n="picture.hint">Pick a colour, or use your own picture. A PNG with a clear background looks best. It stays on this computer.</p>
+        <input id="picture-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+        <div class="dialog__actions">
+          <button id="picture-choose" class="btn" type="button" data-i18n="picture.choose">Choose picture…</button>
+          <button class="btn btn--primary" value="done" data-i18n="picture.done">Done</button>
         </div>
       </form>
     </dialog>
