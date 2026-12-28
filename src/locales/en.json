@@ -14,6 +14,7 @@
     "title": "Phone battery"
   },
   "pair": {
+    "add": "Pair another phone",
     "title": "Connect your phone",
     "qr": "Pairing QR code",
     "starting": "Starting…",
@@ -22,6 +23,13 @@
     "step3": "Scan this code.",
     "again": "Connected before? Tap this PC in <b>Settings → Device connect → PC</b> on the phone, no QR needed.",
     "addr": "This computer: {{addr}}",
+    "saved_title": "Saved phones",
+    "saved_hint": "On the same Wi-Fi, your main phone reconnects automatically in the background.",
+    "main_badge": "Main device",
+    "connect": "Connect",
+    "connecting": "Asking phone to connect…",
+    "set_main": "Set as main",
+    "forget": "Remove",
     "ask": {
       "title": "Allow this phone to connect?",
       "unknown": "Unknown phone",
@@ -37,9 +45,9 @@
   },
   "screen": {
     "title": "Phone screen",
-    "hint": "Show the phone in a window here and use it with your mouse and keyboard.",
+    "hint": "Click to tap, drag to swipe, or type with your keyboard.",
     "showing": "Showing",
-    "cast": "Show phone screen",
+    "cast": "Control phone",
     "footer": "You can also start it on the phone: <b>Settings → Device connect → PC → Screencast</b>. Close the window to stop.",
     "asking": "Asking the phone to share its screen…"
   },
@@ -90,7 +98,9 @@
     "notify": {
       "label": "Notifications and clipboard",
       "desktop": "Show phone notifications as desktop pop-ups",
-      "clip": "Share the clipboard with the phone (passwords from password managers are never sent)"
+      "clip": "Share the clipboard with the phone (passwords from password managers are never sent)",
+      "screenshots": "Copy screenshots I take on the phone, ready to paste here",
+      "pictures": "Copy a picture I send from the phone, ready to paste here"
     },
     "background": {
       "label": "Running in the background",
@@ -144,6 +154,9 @@
     "quit": "Quit"
   },
   "cast": {
+    "back": "Back",
+    "home": "Home",
+    "recents": "Recent apps",
     "title": "Phone"
   },
   "dialog": {
@@ -166,7 +179,16 @@
     "clip_tools": "Clipboard sharing isn't working",
     "clip_tools_body": "Install wl-clipboard (Wayland) and xclip, then reconnect your phone.",
     "clip_watch": "Olink can't see what you copy",
-    "clip_watch_body": "This desktop doesn't let apps watch the clipboard. Install xclip, then reconnect your phone."
+    "clip_watch_body": "This desktop doesn't let apps watch the clipboard. Install xclip, then reconnect your phone.",
+    "preview": "Phone screenshot preview",
+    "image": "Image from phone",
+    "copy": "Copy",
+    "open": "Open",
+    "copy_open": "Copy or open",
+    "screenshot": "Screenshot copied",
+    "screenshot_body": "Taken on your phone, ready to paste.",
+    "picture": "Picture copied",
+    "picture_body": "Sent from your phone, ready to paste. Also saved in Downloads/Olink."
   },
   "status": {
     "already_running": "Olink is already running; showing it."
@@ -198,7 +220,11 @@
     "empty_folder": "{{name}} has no files in it.",
     "no_phone": "no phone connected (or casting disabled)",
     "bad_package": "not an app package name: \"{{name}}\"",
-    "cast_closed": "phone connection closed"
+    "cast_closed": "phone connection closed",
+    "device_not_found": "Saved phone not found.",
+    "no_paired_device": "No paired phone found. Scan the QR code first.",
+    "device_no_ip": "No last IP saved for this phone yet. Open Device connect on the phone once on the same Wi-Fi.",
+    "connect_in_progress": "Already trying to connect to the phone."
   },
   "welcome": {
     "title": "Welcome to Olink",

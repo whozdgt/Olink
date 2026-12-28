@@ -7,13 +7,16 @@
 pub mod dbr;
 pub mod epi;
 pub mod icdf;
+pub mod layout;
 pub mod oshare;
 pub mod castrx;
 pub mod uibc;
 pub mod odmf;
 pub mod pcsend;
 pub mod phoneapps;
+pub mod phonefile;
 pub mod pcclip;
+pub mod reverse;
 pub mod server;
 pub mod ukey2;
 

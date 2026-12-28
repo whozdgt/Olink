@@ -1020,3 +1020,24 @@ input[type="checkbox"] {
   .apps__head { align-items: stretch; }
   .brand__sub { display: none; }
 }
+
+/* ---- Saved phones ---- */
+.saved-devices { margin-bottom: 20px; }
+.saved-devices[hidden] { display: none; }
+.saved-devices__list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.saved-device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--box-fill);
+  border: 1px solid var(--box-line);
+  border-radius: var(--r-field);
+}
+.saved-device__info { flex: 1 1 160px; min-width: 0; }
+.saved-device__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.saved-device__name { font-weight: 600; overflow-wrap: anywhere; }
+.saved-device__meta { font-size: 13px; color: var(--ink-soft); }
+.saved-device__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#pair-more > summary { cursor: pointer; }

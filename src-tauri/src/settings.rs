@@ -123,6 +123,13 @@ pub struct Settings {
     /// Sync the clipboard both ways. Password-manager copies are never sent
     /// to the phone, whatever this says.
     pub share_clipboard: bool,
+    /// Put screenshots taken on the phone on the clipboard (needs
+    /// `share_clipboard`).
+    pub copy_screenshots: bool,
+    /// Put a single picture sent from the phone (OPPO Share) on the
+    /// clipboard too (needs `share_clipboard`). A picture copied in a phone
+    /// app never leaves the phone, so sharing it is the way to paste it here.
+    pub copy_received_pictures: bool,
     /// Start (in the tray) when the user logs in.
     pub start_on_login: bool,
     pub theme: Theme,
@@ -132,11 +139,13 @@ pub struct Settings {
     pub language: Language,
     /// The first-start welcome (language choice) has been answered.
     pub setup_done: bool,
+    /// Preferred paired phone device id (12 hex chars) used as the main device.
+    pub primary_device_id: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, start_on_login: true, theme: Theme::System, pc_name: PcName::default(), language: Language::System, setup_done: false }
+        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, copy_screenshots: true, copy_received_pictures: true, start_on_login: true, theme: Theme::System, pc_name: PcName::default(), language: Language::System, setup_done: false, primary_device_id: None }
     }
 }
 
@@ -211,6 +220,12 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"scroll_mode":"scroll"}"#).unwrap();
         assert_eq!(s, Settings { scroll_mode: ScrollMode::Scroll, ..Settings::default() });
         assert!(serde_json::from_str::<Settings>(r#"{"cast_quality":"/etc/passwd"}"#).is_err());
+    }
+
+    #[test]
+    fn older_settings_copy_received_pictures() {
+        let s: Settings = serde_json::from_str(r#"{"share_clipboard":true,"copy_screenshots":false}"#).unwrap();
+        assert!(s.copy_received_pictures && !s.copy_screenshots);
     }
 
     #[test]

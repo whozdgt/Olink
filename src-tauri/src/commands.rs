@@ -26,6 +26,26 @@ pub async fn set_settings(settings: Value) -> Result<(), String> {
     Ok(())
 }
 
+type PickerReply = std::rc::Rc<std::cell::RefCell<Option<tokio::sync::oneshot::Sender<Vec<std::path::PathBuf>>>>>;
+
+thread_local! {
+    /// The open file picker (main thread only).
+    static OPEN_PICKER: std::cell::RefCell<Option<(gtk::FileChooserNative, PickerReply)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Close the file picker, as if cancelled: it's modal, so a pairing question
+/// in the window behind it couldn't be answered. Main thread only.
+pub fn close_picker() {
+    use gtk::prelude::*;
+    let open = OPEN_PICKER.with(|p| p.borrow_mut().take());
+    if let Some((dlg, reply)) = open {
+        dlg.hide();
+        if let Some(tx) = reply.borrow_mut().take() {
+            let _ = tx.send(vec![]);
+        }
+    }
+}
+
 /// "Send files…" / "Send folder…": the desktop's own file picker (through
 /// the portal), then queue what was picked for the phone. Paths never come
 /// from the web page: it can only ask for the picker, so script in the page
@@ -55,12 +75,14 @@ pub async fn pick_files_to_send(window: tauri::WebviewWindow, folders: Option<bo
             dlg.set_modal(true);
             // GTK doesn't keep native dialogs alive: hold it until it answers.
             let keep = Rc::new(RefCell::new(Some(dlg.clone())));
-            let tx = RefCell::new(Some(tx));
+            let tx = Rc::new(RefCell::new(Some(tx)));
+            OPEN_PICKER.with(|p| *p.borrow_mut() = Some((dlg.clone(), tx.clone())));
             dlg.connect_response(move |d, resp| {
                 let files = if resp == gtk::ResponseType::Accept { d.filenames() } else { vec![] };
                 if let Some(tx) = tx.borrow_mut().take() {
                     let _ = tx.send(files);
                 }
+                OPEN_PICKER.with(|p| p.borrow_mut().take());
                 keep.borrow_mut().take();
             });
             dlg.show();
@@ -270,6 +292,21 @@ pub async fn phone_state() -> Result<Value, String> {
 #[tauri::command]
 pub async fn start_cast(app: Option<String>) -> Result<(), String> {
     call("start_cast", json!({ "app": app })).await.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn set_primary_device(device_id: String) -> Result<(), String> {
+    call("set_primary_device", json!({ "deviceId": device_id })).await.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn forget_device(device_id: String) -> Result<(), String> {
+    call("forget_device", json!({ "deviceId": device_id })).await.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn connect_device(device_id: Option<String>) -> Result<(), String> {
+    call("connect_device", json!({ "deviceId": device_id })).await.map(|_| ())
 }
 
 #[cfg(test)]

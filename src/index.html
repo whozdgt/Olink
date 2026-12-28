@@ -34,7 +34,15 @@
 
       <!-- Not connected: pairing -->
       <section class="panel" id="pair-panel">
-        <h2 class="panel__title" data-i18n="pair.title">Connect your phone</h2>
+        <div id="saved-devices-box" class="saved-devices" hidden>
+          <div class="saved-devices__head">
+            <h2 class="panel__title" data-i18n="pair.saved_title">Saved phones</h2>
+            <p class="panel__hint" data-i18n="pair.saved_hint">On the same Wi-Fi, your main phone reconnects automatically in the background.</p>
+          </div>
+          <ul id="saved-devices" class="saved-devices__list"></ul>
+        </div>
+        <details id="pair-more" open>
+        <summary class="panel__title" data-i18n="pair.title">Connect your phone</summary>
         <div class="pair">
           <div id="qr" class="pair__qr" data-i18n-aria-label="pair.qr" aria-label="Pairing QR code">
             <span class="pair__wait" data-i18n="pair.starting">Starting…</span>
@@ -51,6 +59,7 @@
             <p class="panel__hint" id="addr"></p>
           </div>
         </div>
+        </details>
       </section>
 
       <!-- Connected -->
@@ -148,6 +157,8 @@
           <legend class="field__label" data-i18n="settings.notify.label">Notifications and clipboard</legend>
           <label class="choice"><input type="checkbox" name="desktop_notifications" /> <span data-i18n="settings.notify.desktop">Show phone notifications as desktop pop-ups</span></label>
           <label class="choice"><input type="checkbox" name="share_clipboard" /> <span data-i18n="settings.notify.clip">Share the clipboard with the phone (passwords from password managers are never sent)</span></label>
+          <label class="choice"><input type="checkbox" name="copy_screenshots" /> <span data-i18n="settings.notify.screenshots">Copy screenshots I take on the phone, ready to paste here</span></label>
+          <label class="choice"><input type="checkbox" name="copy_received_pictures" /> <span data-i18n="settings.notify.pictures">Copy a picture I send from the phone, ready to paste here</span></label>
         </fieldset>
 
         <fieldset class="field">

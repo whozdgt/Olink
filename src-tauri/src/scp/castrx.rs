@@ -595,11 +595,17 @@ fn forward_input(sink_pad: &gst::Pad, channel: SharedChannel, w: u16, h: u16) {
             println!("  input: scroll → finger swipe (scale {scale})");
             (scale, Arc::new(Mutex::new(None)))
         });
-    sink_pad.add_probe(gst::PadProbeType::EVENT_UPSTREAM, move |_, info| {
+    sink_pad.add_probe(gst::PadProbeType::EVENT_UPSTREAM, move |pad, info| {
         let Some(ev) = info.event() else { return gst::PadProbeReturn::Ok };
         let Ok(nav) = N::parse(ev) else { return gst::PadProbeReturn::Ok };
+        // Rotation and adaptive resolution can renegotiate caps mid-cast.
+        let (w, h) = pad.current_caps().and_then(|caps| {
+            let video = caps.structure(0)?;
+            Some((u16::try_from(video.get::<i32>("width").ok()?).ok()?,
+                  u16::try_from(video.get::<i32>("height").ok()?).ok()?))
+        }).filter(|&(width, height)| width > 0 && height > 0).unwrap_or((w, h));
         let now = t0.elapsed().as_millis() as u64;
-        let clamp = |x: f64, max: u16| x.max(0.0).min(max as f64) as u32;
+        let clamp = |x: f64, max: u16| x.max(0.0).min(max.saturating_sub(1) as f64) as u32;
         let mut msgs: Vec<Vec<u8>> = vec![];
         use std::sync::atomic::Ordering::SeqCst;
         // glimagesink on Wayland reports evdev codes (BTN_LEFT=272, BTN_RIGHT=273,
@@ -706,7 +712,6 @@ fn forward_input(sink_pad: &gst::Pad, channel: SharedChannel, w: u16, h: u16) {
             }
             N::KeyPress { key, modifier_state, .. } | N::KeyRelease { key, modifier_state, .. } => {
                 let down = matches!(nav_is_press(ev), Some(true));
-                if down { println!("  input: key {key:?} → {:?}", uibc::android_keycode(&key)); }
                 if let Some((code, shift)) = uibc::android_keycode(&key) {
                     let shift = shift || modifier_state.contains(gstreamer_video::NavigationModifierType::SHIFT_MASK);
                     msgs.push(uibc::key(down, code, if shift { uibc::META_SHIFT_ON } else { 0 }, now));
@@ -781,7 +786,23 @@ fn build_window(sink: &gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedS
         | gdk::EventMask::KEY_PRESS_MASK | gdk::EventMask::KEY_RELEASE_MASK;
     widget.add_events(mask);
     win.add_events(mask);
-    win.add(&widget);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.pack_start(&widget, true, true, 0);
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    controls.set_homogeneous(true);
+    for (label, key, tip) in [("‹", "Escape", "cast.back"), ("○", "Home", "cast.home"), ("▢", "XF86TaskPane", "cast.recents")] {
+        let button = gtk::Button::with_label(label);
+        button.set_tooltip_text(Some(&crate::i18n::t(tip, &[])));
+        button.set_can_focus(false);
+        let n = nav.clone();
+        button.connect_clicked(move |_| {
+            n.send_event_simple(N::new_key_press(key).build());
+            n.send_event_simple(N::new_key_release(key).build());
+        });
+        controls.pack_start(&button, true, true, 0);
+    }
+    content.pack_end(&controls, false, false, 0);
+    win.add(&content);
 
     let n = nav.clone();
     widget.connect_scroll_event(move |_, ev| {

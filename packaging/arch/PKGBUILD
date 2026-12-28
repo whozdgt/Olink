@@ -54,6 +54,7 @@ package() {
   cd "$_root"
   install -Dm755 src-tauri/target/release/olink "$pkgdir/usr/bin/olink"
   install -Dm644 packaging/olink.desktop "$pkgdir/usr/share/applications/olink.desktop"
+  install -Dm644 packaging/olink.service "$pkgdir/usr/lib/systemd/user/olink.service"
   for s in 32 128 256 512; do
     install -Dm644 "src-tauri/icons/${s}x${s}.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/olink.png"
   done

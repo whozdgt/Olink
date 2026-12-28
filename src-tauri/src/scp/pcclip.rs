@@ -16,17 +16,48 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use super::icdf;
+use sha2::{Digest, Sha256};
 use crate::clipboard::{self, Tool, Unwatchable, Watch};
 
 pub const METHOD: &str = "ClipBoardService/copyToClip";
 pub const PROFILE: &str = "app:clipboardservice";
 
-/// Text most recently put on (or seen on) the desktop clipboard by us, so the
-/// watcher doesn't bounce phone text straight back to the phone.
-pub static LAST_CLIP: Mutex<String> = Mutex::new(String::new());
+// Keep a fingerprint only, never a copy of the user's clipboard.
+static LAST_CLIP: Mutex<Option<[u8; 32]>> = Mutex::new(None);
 
-pub fn note_clip(text: &str) {
-    *LAST_CLIP.lock().unwrap_or_else(|p| p.into_inner()) = text.to_string();
+pub fn note_clip(bytes: &[u8]) -> bool {
+    let hash: [u8; 32] = Sha256::digest(bytes).into();
+    LAST_CLIP.lock().unwrap_or_else(|p| p.into_inner()).replace(hash) != Some(hash)
+}
+
+pub async fn receive_text(text: String) {
+    if text.is_empty() || !crate::settings::get().share_clipboard { return; }
+    note_clip(text.as_bytes());
+    if !matches!(tokio::task::spawn_blocking(move || clipboard::write(&clipboard::detect(), &text)).await, Ok(Ok(_))) {
+        warn_no_tool();
+    }
+}
+
+/// The phone advertises two generations of clipboard support on DataBus.
+pub fn activation() -> [String; 3] {
+    std::array::from_fn(|index| {
+        let version = ["1200", "1000", "1200"][index];
+        let value = serde_json::json!({"crossdeviceClipboardVersion": version, "source":"windows", "state":1});
+        let mut msg = serde_json::json!({"key":"clipboard_state_first_time", "value":value.to_string()});
+        if index == 2 {
+            msg["key"] = "clipboard_state_active".into();
+            msg["type"] = 20.into();
+        }
+        msg.to_string()
+    })
+}
+
+pub fn text_message(text: &str) -> String {
+    let value = serde_json::json!({
+        "data":{"text":{"content":text,"encoding":"UTF-8"},"image":null,"files":null,"html":null,"htmlData":null},
+        "source":"windows","crossdeviceClipboardVersion":"1000"
+    });
+    serde_json::json!({"key":"clipboard_data","value":value.to_string()}).to_string()
 }
 
 /// How often to look at the clipboard where changes can't be watched.
@@ -41,7 +72,7 @@ const POLL: Duration = Duration::from_millis(700);
 /// KDE Plasma 6.5+, X11). With neither, the user is told once instead of
 /// it failing silently. Ends, and stops any helper, when the phone
 /// disconnects (`tx` closes).
-pub fn spawn_watcher(tx: tokio::sync::mpsc::UnboundedSender<String>) {
+pub fn spawn_watcher(tx: tokio::sync::mpsc::Sender<Vec<u8>>) {
     tokio::spawn(async move {
         let tools = tokio::task::spawn_blocking(clipboard::detect).await.unwrap_or_default();
         match clipboard::watch(&tools).await {
@@ -88,7 +119,7 @@ pub fn spawn_watcher(tx: tokio::sync::mpsc::UnboundedSender<String>) {
 }
 
 /// Check the clipboard every [`POLL`] until the phone disconnects.
-async fn poll(tx: &tokio::sync::mpsc::UnboundedSender<String>, tool: &Tool) {
+async fn poll(tx: &tokio::sync::mpsc::Sender<Vec<u8>>, tool: &Tool) {
     loop {
         tokio::select! {
             _ = tokio::time::sleep(POLL) => {}
@@ -101,9 +132,9 @@ async fn poll(tx: &tokio::sync::mpsc::UnboundedSender<String>, tool: &Tool) {
 }
 
 /// The clipboard's text, read off the async threads.
-async fn read_with(tool: &Tool) -> Option<String> {
+async fn read_with(tool: &Tool) -> Option<Vec<u8>> {
     let tool = tool.clone();
-    tokio::task::spawn_blocking(move || clipboard::read(&tool)).await.ok().flatten()
+    tokio::task::spawn_blocking(move || clipboard::read_clip(&tool)).await.ok().flatten()
 }
 
 /// Remember what's on the clipboard now, without sending it.
@@ -115,17 +146,9 @@ async fn note_current(tool: &Tool) {
 
 /// Read the clipboard and send it if it's new and may go to the phone.
 /// Returns false once the phone connection is gone.
-async fn check_clipboard(tx: &tokio::sync::mpsc::UnboundedSender<String>, tool: &Tool) -> bool {
+async fn check_clipboard(tx: &tokio::sync::mpsc::Sender<Vec<u8>>, tool: &Tool) -> bool {
     let Some(cur) = read_with(tool).await else { return true };
-    let changed = {
-        let mut last = LAST_CLIP.lock().unwrap_or_else(|p| p.into_inner());
-        if *last != cur {
-            *last = cur.clone();
-            true
-        } else {
-            false
-        }
-    };
+    let changed = note_clip(&cur);
     // Noted above either way, so turning sharing back on later doesn't send
     // what was copied while it was off.
     if !changed || !crate::settings::get().share_clipboard {
@@ -136,7 +159,7 @@ async fn check_clipboard(tx: &tokio::sync::mpsc::UnboundedSender<String>, tool: 
         println!("  (clipboard holds a password-manager secret; not sent to the phone)");
         return true;
     }
-    tx.send(cur).is_ok()
+    tx.send(cur).await.is_ok()
 }
 
 static WARNED_NO_TOOL: AtomicBool = AtomicBool::new(false);
@@ -239,8 +262,12 @@ fn lenpref(s: &[u8]) -> Vec<u8> {
 
 /// ICDF rpc-method config (stream 0, cmd 15), like `GrpcClientAdapter` sends.
 pub fn icdf_config() -> Vec<u8> {
+    icdf_config_for(METHOD)
+}
+
+pub fn icdf_config_for(method: &str) -> Vec<u8> {
     let mut p = 1u32.to_be_bytes().to_vec();
-    p.extend_from_slice(&lenpref(METHOD.as_bytes()));
+    p.extend_from_slice(&lenpref(method.as_bytes()));
     p.extend_from_slice(&1u16.to_be_bytes()); // type
     p.extend_from_slice(&104u16.to_be_bytes()); // channel
     p.extend_from_slice(&2u32.to_be_bytes()); // flags: encrypt
@@ -250,27 +277,31 @@ pub fn icdf_config() -> Vec<u8> {
 
 /// Stream head (cmd 7): method, metadata (count 0), authority ("").
 pub fn icdf_head(stream: u16) -> Vec<u8> {
-    let mut p = lenpref(METHOD.as_bytes());
+    icdf_head_for(METHOD, stream)
+}
+
+pub fn icdf_head_for(method: &str, stream: u16) -> Vec<u8> {
+    let mut p = lenpref(method.as_bytes());
     p.extend_from_slice(&0u32.to_be_bytes());
     p.extend_from_slice(&0u32.to_be_bytes());
     icdf::frame(stream, icdf::CMD_HEAD, &p)
 }
 
-/// `ClipData { data = text }` (feature 0 = plain text).
-pub fn clip_data_proto(text: &str) -> Vec<u8> {
-    let mut v = vec![0x0a];
-    let mut n = text.len();
-    loop {
-        let b = (n & 0x7f) as u8;
-        n >>= 7;
-        if n == 0 {
-            v.push(b);
-            break;
-        }
-        v.push(b | 0x80);
+/// `ClipData { data = 1; feature = 2; uri_raw_info = 3 }` with plain text.
+///
+/// `feature` stays 0. 1 doesn't mean "picture": it tells the phone that `data`
+/// is a marshalled Android `ClipData` parcel (`ClipBoardServiceManager.
+/// processCompleteClipData`), with any pictures left behind as URIs to fetch
+/// over `app:clipboardfileservice`. That is how phone and tablet share them;
+/// to a PC the phone itself only ever sends text.
+pub fn clip_data_proto(text: &[u8]) -> Vec<u8> {
+    use prost::Message;
+    #[derive(Clone, PartialEq, Message)]
+    struct ClipData {
+        #[prost(bytes, tag = "1")]
+        data: Vec<u8>,
     }
-    v.extend_from_slice(text.as_bytes());
-    v
+    ClipData { data: text.to_vec() }.encode_to_vec()
 }
 
 /// Relay list telling the phone the PC has clipboard data (mirror of its Init).
@@ -307,7 +338,7 @@ mod tests {
     #[test]
     fn clip_proto_long_text() {
         let t = "x".repeat(300);
-        let p = clip_data_proto(&t);
+        let p = clip_data_proto(t.as_bytes());
         let (d, f, _) = icdf::parse_clip_data(&p);
         assert_eq!((d.len(), f), (300, 0));
     }

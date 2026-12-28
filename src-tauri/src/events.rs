@@ -40,6 +40,17 @@ pub enum Event {
     PairRequest { id: String, name: String, model: String, addr: String },
     /// That question is over (answered or timed out).
     PairRequestDone { id: String, allowed: bool },
+    /// Saved paired phones (main device first).
+    PairedDevices { devices: Vec<PairedDevice> },
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PairedDevice {
+    pub device_id: String,
+    pub name: String,
+    pub model: String,
+    pub peer_ip: String,
+    pub primary: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -85,7 +96,13 @@ pub fn emit(ev: Event) {
             ev,
             Event::Notification { .. } | Event::Transfer { .. } | Event::Error { .. } | Event::PairRequest { .. } | Event::PairRequestDone { .. }
         ) {
-            last.retain(|e| !same(e) && !(matches!(ev, Event::Connected { .. } | Event::Disconnected) && matches!(e, Event::Connected { .. } | Event::Disconnected)));
+            last.retain(|e| {
+                !same(e)
+                    && !(matches!(ev, Event::Connected { .. } | Event::Disconnected)
+                        && matches!(e, Event::Connected { .. } | Event::Disconnected))
+                    && !(matches!(ev, Event::Qr { .. } | Event::Connected { .. })
+                        && matches!(e, Event::Fatal { .. }))
+            });
             last.push(ev.clone());
         }
     }
@@ -107,4 +124,18 @@ pub fn connected() -> bool {
 /// The current state (latest QR, connection, battery, casting).
 pub fn snapshot() -> Vec<Event> {
     LAST.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qr_clears_fatal_from_snapshot() {
+        emit(Event::Fatal { msg: "Network unreachable".into() });
+        assert!(snapshot().iter().any(|e| matches!(e, Event::Fatal { .. })));
+        emit(Event::Qr { svg: "<svg/>".into(), addr: "192.168.1.2:46888".into() });
+        assert!(!snapshot().iter().any(|e| matches!(e, Event::Fatal { .. })));
+        assert!(snapshot().iter().any(|e| matches!(e, Event::Qr { .. })));
+    }
 }

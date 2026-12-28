@@ -102,21 +102,45 @@ fn find(name: &str) -> Option<PathBuf> {
 /// Put `text` on the clipboard with the first tool that manages it, and say
 /// which one did. The error lists what was tried, for the log.
 pub fn write(tools: &[Tool], text: &str) -> Result<&'static str, String> {
+    write_bytes(tools, "text/plain;charset=utf-8", text.as_bytes())
+}
+
+pub fn write_bytes(tools: &[Tool], mime: &str, bytes: &[u8]) -> Result<&'static str, String> {
     if tools.is_empty() {
         return Err("no clipboard tool for this session (install wl-clipboard or xclip)".into());
     }
     let mut tried = Vec::new();
     for tool in tools {
         let cmd = match tool {
-            Tool::Wl { copy, .. } => copy.command(&[]),
+            Tool::Wl { copy, .. } => copy.command(&["--type", mime]),
+            Tool::Xclip(x) if mime.starts_with("image/") => x.command(&["-selection", "clipboard", "-t", mime]),
             Tool::Xclip(x) => x.command(&["-selection", "clipboard"]),
         };
-        match feed(cmd, text.as_bytes()) {
+        match feed(cmd, bytes) {
             Ok(()) => return Ok(tool.name()),
             Err(e) => tried.push(format!("{}: {e}", tool.name())),
         }
     }
     Err(tried.join("; "))
+}
+
+pub const MAX_CLIP: usize = 7 << 20;
+
+pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { Some("image/png") }
+    else if bytes.starts_with(&[0xff, 0xd8, 0xff]) { Some("image/jpeg") }
+    else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") { Some("image/webp") }
+    else { None }
+}
+
+/// The clipboard as text, for sending to the phone. Nothing for a secret, nor
+/// for a picture alone: the phone's clipboard link carries only text (see
+/// `scp::pcclip`). Things copied as both (spreadsheet cells) go as text.
+pub fn read_clip(tool: &Tool) -> Option<Vec<u8>> {
+    if is_secret(tool) {
+        return None;
+    }
+    read(tool).map(String::into_bytes)
 }
 
 /// The clipboard as text, if there's any.
@@ -166,14 +190,15 @@ fn feed(mut cmd: Command, input: &[u8]) -> Result<(), String> {
 /// clipboard can't fill the pipe and stall the tool.
 fn run(mut cmd: Command) -> Option<(ExitStatus, Vec<u8>)> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
+    let stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = stdout.read_to_end(&mut buf);
+        let _ = stdout.take(MAX_CLIP as u64 + 1).read_to_end(&mut buf);
         buf
     });
     let status = wait(&mut child);
     let out = reader.join().unwrap_or_default();
+    if out.len() > MAX_CLIP { return None; }
     Some((status?, out))
 }
 
@@ -342,6 +367,26 @@ mod tests {
     }
 
     #[test]
+    fn wayland_write_sets_utf8_text_mime_type() {
+        // Without --type, wl-copy sniffs short strings (e.g. "h") as
+        // application/octet-stream and Linux apps refuse to paste them.
+        let dir = scratch("wl-type");
+        let args_out = dir.join("args");
+        let body_out = dir.join("body");
+        let wl = Tool::Wl {
+            copy: fake(
+                &dir,
+                "wl-copy",
+                &format!("printf '%s\\n' \"$@\" > '{}'; cat > '{}'", args_out.display(), body_out.display()),
+            ),
+            paste: fake(&dir, "wl-paste", "exit 1"),
+        };
+        assert_eq!(write(&[wl], "h"), Ok("wl-clipboard"));
+        assert_eq!(std::fs::read_to_string(&args_out).unwrap(), "--type\ntext/plain;charset=utf-8\n");
+        assert_eq!(std::fs::read_to_string(&body_out).unwrap(), "h");
+    }
+
+    #[test]
     fn write_moves_on_when_a_tool_fails() {
         // wl-copy is installed but fails (an X11 session, or no compositor
         // support), so xclip must take over: the bug in issue #4.
@@ -385,6 +430,16 @@ mod tests {
         let dir = scratch("read-large");
         let x = Tool::Xclip(fake(&dir, "xclip", "head -c 1000000 /dev/zero | tr '\\0' a"));
         assert_eq!(read(&x).map(|s| s.len()), Some(1_000_000));
+    }
+
+    #[test]
+    fn pictures_are_not_sent_but_their_text_is() {
+        let dir = scratch("read-clip");
+        // Spreadsheet cells: offered as a picture and as text.
+        let cells = "case \"$*\" in *TARGETS*) printf 'image/png\\nUTF8_STRING\\n';; *image*) printf PNG;; *) printf 'a\\tb';; esac";
+        assert_eq!(read_clip(&Tool::Xclip(fake(&dir, "cells", cells))).as_deref(), Some(&b"a\tb"[..]));
+        let picture = "case \"$*\" in *TARGETS*) printf 'image/png\\n';; *image*) printf PNG;; *) exit 1;; esac";
+        assert_eq!(read_clip(&Tool::Xclip(fake(&dir, "picture", picture))), None);
     }
 
     #[test]
