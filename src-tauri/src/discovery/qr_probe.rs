@@ -655,7 +655,19 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                         Ok(DbEv::DirectClip) => out.direct = true,
                                                         Ok(DbEv::Screenshot(wanted)) => {
                                                             println!("  ★ new screenshot on the phone ({} bytes)", wanted.size);
-                                                            files.want(wanted);
+                                                            if files.want(wanted) {
+                                                                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                                                                let relay = crate::scp::phonefile::ready_relay("4C494E555801");
+                                                                let payload = crate::scp::dbr::topic_data("Oplus_HeySynergy_PadConnect_CastMaterial", &relay, now);
+                                                                match send_dbr(&mut s, c, &mut dbr_msg_id, phone_id, 82, payload).await {
+                                                                    Ok(()) => println!("  → asked the phone to get its file service ready"),
+                                                                    Err(e) => println!("  ! file from the phone: {e:#}"),
+                                                                }
+                                                            }
+                                                        }
+                                                        Ok(DbEv::FilesReady) => {
+                                                            println!("  ★ the phone's file service is ready");
+                                                            files.phone_ready();
                                                             let fresh = c.fresh();
                                                             if let Err(e) = files.advance(&mut s, &fresh, &mut svc).await { println!("  ! file from the phone: {e:#}"); }
                                                         }
@@ -772,7 +784,8 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                     }
                                 }
                                 _ = async { tokio::time::sleep_until(files_deadline.unwrap()).await }, if files_deadline.is_some() => {
-                                    if let Some(o) = files.fail("no answer from the phone") { crate::phone_image::fetched(o); }
+                                    let why = files.stalled();
+                                    if let Some(o) = files.fail(why) { crate::phone_image::fetched(o); }
                                 }
                                 _ = async { tokio::time::sleep_until(deadline.unwrap()).await }, if deadline.is_some() => {
                                     out.deadline = None;
@@ -1363,6 +1376,8 @@ enum DbEv {
     DirectClip,
     /// A screenshot was taken on the phone: fetch it.
     Screenshot(crate::scp::phonefile::Wanted),
+    /// `MaterialFlow_InitIcdf`: the phone's file service can read files now.
+    FilesReady,
     /// Screencast tapped on the phone (`phone_start_mirror`).
     StartMirror,
     /// The phone's app-list HTTP server is up on this port (`http_msg`).
@@ -1445,6 +1460,10 @@ async fn handle_databus(
         let outer: serde_json::Value = serde_json::from_str(&text)?;
         let topic = outer["dbs_msg_topic"]["dbs_topic_name"].as_str().unwrap_or_default();
         if matches!(topic, "Oplus_MacConnect" | "Oplus_PcConnect") {
+            // Its value is the bare word "InitIcdf", not JSON.
+            if msg["key"] == "MaterialFlow_InitIcdf" {
+                return Ok(DbEv::FilesReady);
+            }
             if let Some(value) = msg["value"].as_str().and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok()) {
                 match msg["key"].as_str() {
                     Some("switchStatus" | "clipboard_state_active") => {

@@ -11,6 +11,14 @@
 //! `FileServiceUtils.readFileFormPath` takes the path from `FileInfo.uri` (not
 //! `filepath`), and always sends its whole buffer, so the last piece ends in
 //! leftovers: the file must be cut at the announced size.
+//!
+//! The phone's file service accepts the connection either way, but only reads
+//! files once its `FileTransferScene` exists (`FileServiceImpl` has no callback
+//! before that, so a request just hangs). The PC creates it with a relay list
+//! on `Oplus_HeySynergy_PadConnect_CastMaterial` saying it is on the same
+//! Wi-Fi ([`ready_relay`]; `FileShareEngineService.initMaterialICDF`), and the
+//! phone answers `MaterialFlow_InitIcdf` on `Oplus_PcConnect`. The linker app
+//! can restart under a live connection, so this is asked before every file.
 
 use std::collections::HashMap;
 
@@ -55,19 +63,39 @@ pub struct PhoneFiles {
     session: Option<u16>,
     accepted: bool,
     configured: bool,
+    /// [`ready_relay`] sent, `MaterialFlow_InitIcdf` not yet back.
+    asked_ready: bool,
+    /// The phone said its file service is ready for the waiting file.
+    ready: bool,
     stream: u16,
     pub deadline: Option<Instant>,
 }
 
 impl PhoneFiles {
-    pub fn want(&mut self, w: Wanted) {
+    /// Note a file to fetch. True when the phone must first be sent
+    /// [`ready_relay`] (not already asked and still unanswered).
+    pub fn want(&mut self, w: Wanted) -> bool {
         self.waiting = Some(w);
         self.deadline = Some(Instant::now() + STALL);
+        self.ready = false;
+        !std::mem::replace(&mut self.asked_ready, true)
     }
 
-    /// Something is waiting and nothing is on its way.
+    /// The phone's `MaterialFlow_InitIcdf`: its file service can read files now.
+    pub fn phone_ready(&mut self) {
+        if std::mem::take(&mut self.asked_ready) {
+            self.ready = true;
+        }
+    }
+
+    /// Why the clock ran out, for the log.
+    pub fn stalled(&self) -> &'static str {
+        if self.asked_ready { "the phone's file service never got ready" } else { "no answer from the phone" }
+    }
+
+    /// Something is waiting, the phone is ready for it and nothing is on its way.
     pub fn can_start(&self) -> bool {
-        self.waiting.is_some() && self.receiving.is_none()
+        self.waiting.is_some() && self.ready && self.receiving.is_none()
     }
 
     pub fn is_session(&self, sid: u16) -> bool {
@@ -120,6 +148,7 @@ impl PhoneFiles {
             return Ok(());
         }
         let Some(wanted) = self.waiting.take() else { return Ok(()) };
+        self.ready = false;
         let st = svc.entry(sid).or_insert_with(|| SessionState::new(c.fresh()));
         if !self.configured {
             let f = st.wrap(sid, &pcclip::icdf_config_for(METHOD))?;
@@ -185,6 +214,18 @@ impl PhoneFiles {
     }
 }
 
+/// "The PC is on the same Wi-Fi for material flow": the relay list the phone's
+/// `CastMaterialReadRunnable` turns into `WlanStatus=Connected` +
+/// `WLAN_CONNECT_BY_MATERIAL_FLOW`, which sets up its file service.
+pub fn ready_relay(our_id: &str) -> String {
+    serde_json::json!([
+        {"key": "TaskType", "value": "WLAN_CONNECT_BY_MATERIAL_FLOW"},
+        {"key": "WlanStatus", "value": "Connected"},
+        {"key": "RemoteDvd", "value": our_id}
+    ])
+    .to_string()
+}
+
 /// `FileInfo { filepath = 1; sint64 length = 2; int64 flags = 3; uri = 4; … }`
 fn file_info(w: &Wanted) -> Vec<u8> {
     use prost::Message;
@@ -240,6 +281,16 @@ mod tests {
     }
 
     #[test]
+    fn the_ready_relay_says_wifi_material_flow() {
+        let v: serde_json::Value = serde_json::from_str(&ready_relay("4C494E555801")).unwrap();
+        let get = |k: &str| v.as_array().unwrap().iter().find(|e| e["key"] == k).map(|e| e["value"].clone());
+        assert_eq!(get("TaskType").unwrap(), "WLAN_CONNECT_BY_MATERIAL_FLOW");
+        assert_eq!(get("WlanStatus").unwrap(), "Connected");
+        assert_eq!(get("RemoteDvd").unwrap(), "4C494E555801");
+        assert!(get("path").is_none() && get("P2PStatus").is_none(), "either would send the phone down another branch");
+    }
+
+    #[test]
     fn the_path_goes_in_the_uri_field() {
         let m = file_info(&wanted(3));
         let path = b"/sdcard/Pictures/Screenshots/a.jpg";
@@ -254,7 +305,11 @@ mod tests {
     async fn a_fetch_goes_step_by_step() {
         let c = AppCipher::new(&[7; 16], [1; 8], [2; 8]);
         let (mut svc, mut wire, mut f) = (HashMap::new(), Vec::new(), PhoneFiles::default());
-        f.want(wanted(3));
+        assert!(f.want(wanted(3)), "the phone is told to get ready");
+        assert!(!f.want(wanted(3)), "only once while it hasn't answered");
+        f.advance(&mut wire, &c, &mut svc).await.unwrap();
+        assert!(wire.is_empty() && !f.can_start(), "nothing is asked before the phone is ready");
+        f.phone_ready();
         f.advance(&mut wire, &c, &mut svc).await.unwrap();
         assert!(f.session.is_none(), "first ask who provides it");
         f.note_agents(&[("x".into(), 9, PROFILE.into(), 1), ("x".into(), 7, PROFILE.into(), 0)]);
@@ -265,9 +320,11 @@ mod tests {
         f.advance(&mut wire, &c, &mut svc).await.unwrap();
         assert!(f.receiving.is_some() && !f.can_start());
         // Newer ones replace each other while this one is on its way.
-        f.want(wanted(4));
-        f.want(wanted(5));
+        assert!(f.want(wanted(4)), "each file asks again: the phone's app may have restarted");
+        assert!(!f.want(wanted(5)));
         assert_eq!(f.on_frame(1, icdf::CMD_SERVER_DATA_TO_CLIENT, &data(b"abc")), Some(Ok(b"abc".to_vec())));
+        assert!(!f.can_start(), "the next one waits for the phone again");
+        f.phone_ready();
         assert!(f.can_start());
         assert!(matches!(f.fail("stalled"), Some(Err((w, _))) if w.size == 5));
         assert!(f.session.is_none() && f.deadline.is_none());
