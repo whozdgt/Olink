@@ -48,7 +48,7 @@
 
   --accent: #16a34a;
   --ink: #1bcc5c;
-  --ink-soft: #42af6a;
+  --ink-soft: #6aa983;
   --on-ink: #000000;
   --ground: #000000;
   --surface: #04130a;
@@ -64,7 +64,7 @@
   --hi-hover: rgba(27, 204, 92, 0.09);
   --box-fill: rgba(27, 204, 92, 0.08);
   --box-hover: rgba(255, 255, 255, 0.08);
-  --box-line: rgba(27, 204, 92, 0.22);
+  --box-line: rgba(150, 255, 200, 0.12);
 
   --over: rgba(255, 255, 255, 0.10);
   --over-press: rgba(255, 255, 255, 0.22);
@@ -78,11 +78,11 @@
 
   /* Liquid glass */
   --bg-image: url("./assets/glass-midnight.webp");
-  --pane: rgba(1, 14, 7, 0.62);
-  --pane-line: rgba(120, 255, 180, 0.13);
-  --pane-hi: rgba(180, 255, 215, 0.38);
-  --pane-lo: rgba(27, 204, 92, 0.16);
-  --pane-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
+  --pane: rgba(5, 15, 10, 0.60);
+  --edge: linear-gradient(155deg, rgba(214, 255, 232, 0.34), rgba(170, 255, 210, 0.07) 30%, rgba(170, 255, 210, 0.04) 68%, rgba(190, 255, 220, 0.16));
+  --pane-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 24px 60px -12px rgba(0, 0, 0, 0.65);
+  --pill: linear-gradient(180deg, #3ddb7c, #16b04f);
+  --pill-shine: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -1px 0 rgba(0, 0, 0, 0.14);
   --sk: rgba(27, 204, 92, 0.13);
   --sk-shine: rgba(120, 255, 180, 0.20);
   --bolt: #d2ffe2;
@@ -110,7 +110,7 @@
     --hi-hover: rgba(0, 0, 0, 0.06);
     --box-fill: rgba(0, 0, 0, 0.05);
     --box-hover: rgba(0, 0, 0, 0.08);
-    --box-line: rgba(0, 0, 0, 0.175);
+    --box-line: rgba(0, 0, 0, 0.11);
 
     --over: rgba(0, 0, 0, 0.08);
     --over-press: rgba(0, 0, 0, 0.18);
@@ -125,11 +125,11 @@
 
     /* Liquid glass */
     --bg-image: url("./assets/glass-classic.webp");
-    --pane: rgba(255, 255, 255, 0.56);
-    --pane-line: rgba(255, 255, 255, 0.75);
-    --pane-hi: rgba(255, 255, 255, 1);
-    --pane-lo: rgba(70, 40, 110, 0.10);
-    --pane-shadow: 0 14px 40px rgba(60, 40, 90, 0.13);
+    --pane: rgba(255, 255, 255, 0.58);
+    --edge: linear-gradient(155deg, #ffffff, rgba(255, 255, 255, 0.55) 35%, rgba(255, 255, 255, 0.35) 70%, rgba(255, 255, 255, 0.95));
+    --pane-shadow: 0 1px 2px rgba(50, 35, 80, 0.05), 0 24px 54px -14px rgba(50, 35, 80, 0.20);
+    --pill: linear-gradient(180deg, #34343a, #0b0b0d);
+    --pill-shine: inset 0 1px 0 rgba(255, 255, 255, 0.22);
     --sk: rgba(0, 0, 0, 0.09);
     --sk-shine: rgba(255, 255, 255, 0.65);
     --bolt: #000000;
@@ -157,7 +157,7 @@
   --hi-hover: rgba(0, 0, 0, 0.06);
   --box-fill: rgba(0, 0, 0, 0.05);
   --box-hover: rgba(0, 0, 0, 0.08);
-  --box-line: rgba(0, 0, 0, 0.175);
+  --box-line: rgba(0, 0, 0, 0.11);
 
   --over: rgba(0, 0, 0, 0.08);
   --over-press: rgba(0, 0, 0, 0.18);
@@ -172,11 +172,11 @@
 
   /* Liquid glass */
   --bg-image: url("./assets/glass-classic.webp");
-  --pane: rgba(255, 255, 255, 0.56);
-  --pane-line: rgba(255, 255, 255, 0.75);
-  --pane-hi: rgba(255, 255, 255, 1);
-  --pane-lo: rgba(70, 40, 110, 0.10);
-  --pane-shadow: 0 14px 40px rgba(60, 40, 90, 0.13);
+  --pane: rgba(255, 255, 255, 0.58);
+  --edge: linear-gradient(155deg, #ffffff, rgba(255, 255, 255, 0.55) 35%, rgba(255, 255, 255, 0.35) 70%, rgba(255, 255, 255, 0.95));
+  --pane-shadow: 0 1px 2px rgba(50, 35, 80, 0.05), 0 24px 54px -14px rgba(50, 35, 80, 0.20);
+  --pill: linear-gradient(180deg, #34343a, #0b0b0d);
+  --pill-shine: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   --sk: rgba(0, 0, 0, 0.09);
   --sk-shine: rgba(255, 255, 255, 0.65);
   --bolt: #000000;
@@ -198,6 +198,7 @@
   /* A soft overshoot, like something with a little weight settling. */
   --spring: cubic-bezier(0.32, 1.42, 0.48, 1);
   --ease: cubic-bezier(0.3, 0.7, 0.2, 1);
+  --travel: cubic-bezier(0.5, 0.05, 0.15, 1);
 }
 
 html, body { margin: 0; height: 100%; }
@@ -232,7 +233,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .bg {
   position: fixed;
   inset: -9%;
-  background: var(--bg-image) center / cover no-repeat;
+  /* A whisper of film grain on top keeps the soft gradients free of bands. */
+  background: url("./assets/grain.png") 0 0 / 64px, var(--bg-image) center / cover no-repeat;
   transition: transform 1100ms var(--ease);
 }
 [data-page="files"] .bg { transform: translate(-4%, 2%) rotate(2deg) scale(1.05); }
@@ -244,25 +246,36 @@ h1, h2, h3, h4, p { margin: 0; }
   position: relative;
   border-radius: var(--r-card);
   background: var(--pane);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
-  backdrop-filter: blur(20px) saturate(1.5);
-  border: 1px solid var(--pane-line);
-  /* light caught by the thick edge: bright on top, a glow underneath */
-  box-shadow: inset 0 1px 1px -0.5px var(--pane-hi), inset 0 -10px 18px -14px var(--pane-hi), inset 0 0 14px var(--pane-lo), var(--pane-shadow);
+  -webkit-backdrop-filter: blur(28px) saturate(1.35);
+  backdrop-filter: blur(28px) saturate(1.35);
+  box-shadow: var(--pane-shadow);
+}
+/* The edge: a hairline that's bright only where the light falls on it. */
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--edge);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
 }
 :root[data-bg="plain"] .glass {
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border-color: var(--box-line);
   box-shadow: none;
 }
+:root[data-bg="plain"] .glass::before { background: var(--box-line); }
 @media (prefers-reduced-transparency: reduce) {
   .bg { display: none; }
   :root .glass { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
-.pane { padding: 18px 22px; }
+.pane { padding: 20px 24px; }
 .pane + .pane { margin-top: 14px; }
 
 /* ---- Frame ---- */
@@ -322,7 +335,7 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* ---- Bottom bar ---- */
 
-/* Each pill grows and shows its name when it's on, and shrinks back when off. */
+/* One pill glides to the page you pick, which grows to show its name. */
 .nav {
   position: fixed;
   left: 50%;
@@ -353,22 +366,9 @@ h1, h2, h3, h4, p { margin: 0; }
   cursor: pointer;
   transition: color 200ms;
 }
-.nav__item::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--ink);
-  opacity: 0;
-  transform: scale(0.55, 0.8);
-  transition: transform 460ms var(--spring), opacity 200ms;
-}
 .nav__item > * { position: relative; }
 .nav__item:hover { color: var(--ink); }
-.nav__item:not([aria-current]):hover::before { opacity: 0.12; transform: none; }
 .nav__item:active .nav__icon { transform: scale(0.86); }
-.nav__item[aria-current] { color: var(--on-ink); }
-.nav__item[aria-current]::before { opacity: 1; transform: none; }
 
 .nav__icon {
   flex: none;
@@ -381,10 +381,10 @@ h1, h2, h3, h4, p { margin: 0; }
   stroke-linejoin: round;
   transition: transform 260ms var(--spring);
 }
-.nav__label { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns 460ms var(--spring), opacity 180ms; }
+.nav__label { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns 480ms var(--travel), opacity 260ms; }
 .nav__label > span { min-width: 0; overflow: hidden; white-space: nowrap; }
 .nav__label > span::before { content: ""; display: inline-block; width: 9px; }
-.nav__item[aria-current] .nav__label { grid-template-columns: 1fr; opacity: 1; }
+:is(.nav__item[aria-current], .nav__item.is-on) .nav__label { grid-template-columns: 1fr; opacity: 1; }
 
 .nav__item > .nav__badge {
   position: absolute;
@@ -404,8 +404,34 @@ h1, h2, h3, h4, p { margin: 0; }
   animation: badge-in 380ms var(--spring);
 }
 /* On its own page the count is already in front of you. */
-.nav__item[aria-current] > .nav__badge { display: none; }
+:is(.nav__item[aria-current], .nav__item.is-on) > .nav__badge { display: none; }
 @keyframes badge-in { from { transform: scale(0); } }
+
+/* ---- The gliding highlight (bottom bar, choices in Settings) ---- */
+
+/* Lengths the browser can animate: how far the pill is from each end. */
+@property --left { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --right { syntax: "<length>"; inherits: true; initial-value: 0px; }
+
+.glide {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  gap: inherit;
+  padding: inherit;
+  border-radius: inherit;
+  background: var(--pill);
+  color: var(--on-ink);
+  clip-path: inset(var(--inset) var(--right) var(--inset) var(--left) round var(--r-pill));
+  pointer-events: none;
+}
+.nav { --inset: 6px; }
+.seg { --inset: 3px; }
+.glide[data-going="right"] { transition: --right var(--time) var(--travel), --left calc(var(--time) * 1.3) var(--travel); }
+.glide[data-going="left"] { transition: --left var(--time) var(--travel), --right calc(var(--time) * 1.3) var(--travel); }
+.glide .nav__item { color: inherit; }
+.glide .nav__badge { background: var(--on-ink); color: var(--ink); animation: none; }
 
 /* ---- Skeletons ---- */
 
@@ -457,8 +483,8 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 :root[data-theme="classic"] .btn { font-weight: 500; border: 1px solid var(--ink); }
 
-:root .btn.btn--primary { background: var(--ink); color: var(--on-ink); border: 0; font-weight: 600; }
-.btn--primary:hover:not(:disabled) { box-shadow: inset 0 0 0 999px rgba(255, 255, 255, 0.16); }
+:root .btn.btn--primary { background: var(--pill); box-shadow: var(--pill-shine); color: var(--on-ink); border: 0; font-weight: 600; }
+:root .btn--primary:hover:not(:disabled) { box-shadow: var(--pill-shine), inset 0 0 0 999px rgba(255, 255, 255, 0.12); }
 
 .input {
   font: inherit;
@@ -484,16 +510,6 @@ h1, h2, h3, h4, p { margin: 0; }
   border-radius: var(--r-pill);
   background: var(--sk);
 }
-.seg__thumb {
-  position: absolute;
-  left: 0;
-  top: 3px;
-  bottom: 3px;
-  width: 0;
-  border-radius: var(--r-pill);
-  background: var(--ink);
-  transition: transform 420ms var(--spring), width 320ms var(--ease);
-}
 .seg label { position: relative; cursor: pointer; }
 .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .seg label > span {
@@ -504,9 +520,7 @@ h1, h2, h3, h4, p { margin: 0; }
   font-weight: 500;
   line-height: 30px;
   white-space: nowrap;
-  transition: color 200ms;
 }
-.seg input:checked + span { color: var(--on-ink); }
 .seg input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px; }
 
 .switch {
@@ -518,9 +532,9 @@ h1, h2, h3, h4, p { margin: 0; }
   margin: 0;
   border-radius: var(--r-pill);
   background: var(--sk);
-  box-shadow: inset 0 0 0 1.5px var(--ink-soft);
+  box-shadow: inset 0 0 0 1px var(--box-line);
   cursor: pointer;
-  transition: background-color 260ms, box-shadow 260ms;
+  transition: box-shadow 260ms;
 }
 .switch::before {
   content: "";
@@ -533,7 +547,7 @@ h1, h2, h3, h4, p { margin: 0; }
   background: var(--ink-soft);
   transition: transform 420ms var(--spring), width 220ms var(--ease), background-color 200ms;
 }
-.switch:checked { background: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.switch:checked { background: var(--pill); box-shadow: var(--pill-shine); }
 .switch:checked::before { transform: translateX(19px); background: var(--on-ink); }
 /* Pressed, the knob stretches toward where it's going. */
 .switch:active:not(:disabled)::before { width: 23px; }

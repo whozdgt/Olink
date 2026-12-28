@@ -52,6 +52,10 @@ the backend resolved.
 - **Nothing moves while the window is idle.** The glass drifts when the page
   changes, pills and switches move when they're toggled. All of it stops
   with the desktop's reduced-motion setting.
+- **One highlight per row.** In the bottom bar and the choices in Settings, the
+  highlight is a copy of the row in the picked colours (`addGlide` in
+  `main.js`), seen through a pill-shaped window that slides. Add a page or an
+  option to the row itself and the copy follows.
 - Keep the element ids that `main.js` looks up (or change both together).
 
 ## Talking to the app

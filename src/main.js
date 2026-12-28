@@ -169,6 +169,58 @@ function setCasting(on) {
   for (const b of $("apps").querySelectorAll("button")) b.disabled = on;
 }
 
+// ---- The gliding highlight -------------------------------------------------------
+
+// In the bottom bar and in Settings, the highlight is a whole second copy of the
+// row in the highlight's colours, seen through one pill-shaped window. Moving
+// the window makes a single pill glide over every option on its way, and each
+// icon and word changes colour exactly where the pill touches it.
+function addGlide(row) {
+  const glide = el("div", "glide");
+  glide.setAttribute("aria-hidden", "true");
+  glide.inert = true;
+  for (const item of [...row.children]) {
+    const copy = item.cloneNode(true);
+    for (const input of copy.querySelectorAll("input")) input.remove();
+    let node = copy;
+    if (copy.tagName === "BUTTON") {
+      node = el("div", copy.className);
+      node.append(...copy.childNodes);
+    }
+    for (const n of [node, ...node.querySelectorAll("[id]")]) n.removeAttribute("id");
+    glide.append(node);
+  }
+  row.append(glide);
+  return glide;
+}
+
+// left/right: how far the pill is from each end of the row.
+function moveGlide(glide, index, left, right) {
+  const from = glide.dataset.at === undefined ? index : Number(glide.dataset.at);
+  const steps = Math.abs(index - from);
+  glide.dataset.at = index;
+  glide.style.setProperty("--time", steps ? `${380 + 80 * steps}ms` : "0ms");
+  // The edge in front leads and the one behind catches up, like a drop.
+  glide.dataset.going = index >= from ? "right" : "left";
+  glide.style.setProperty("--left", `${left}px`);
+  glide.style.setProperty("--right", `${right}px`);
+  glide.childNodes.forEach((n, i) => n.classList.toggle("is-on", i === index));
+}
+
+const nav = document.querySelector(".nav");
+const navItems = [...nav.querySelectorAll(".nav__item")];
+const navGlide = addGlide(nav);
+
+// Only the picked pill shows its name, so the others all have one known width.
+function glideNav() {
+  const index = navItems.findIndex((b) => b.dataset.page === page);
+  const item = getComputedStyle(navItems[0]);
+  const step = parseFloat(item.paddingLeft) + parseFloat(item.paddingRight)
+    + navItems[0].querySelector(".nav__icon").getBoundingClientRect().width + parseFloat(getComputedStyle(nav).columnGap);
+  const end = parseFloat(getComputedStyle(nav).paddingLeft);
+  moveGlide(navGlide, index, end + index * step, end + (navItems.length - 1 - index) * step);
+}
+
 // ---- Pages -------------------------------------------------------------------
 
 let page = "phone";
@@ -187,27 +239,31 @@ async function showPage(name) {
   // The glass behind drifts to a new spot for each page (styles.css).
   document.body.dataset.page = name;
   for (const p of document.querySelectorAll(".page")) p.hidden = p.id !== `page-${name}`;
-  for (const b of document.querySelectorAll(".nav__item")) {
+  for (const b of navItems) {
     if (b.dataset.page === name) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
   if (name === "notifs") unread = 0;
   renderBadges();
-  placeThumbs();
+  glideNav();
+  glideChoices();
   document.querySelector(".main").scrollTop = 0;
 }
 
 function renderBadges() {
   const active = [...transferRows.values()].filter((r) => ["waiting", "sending", "receiving"].includes(r.payload?.state)).length;
-  for (const [id, n] of [["files-badge", active], ["notifs-badge", unread]]) {
-    $(id).hidden = !n;
-    $(id).textContent = n;
+  for (const [name, n] of [["files", active], ["notifs", unread]]) {
+    // (twice each: in the bar, and in the highlight's copy of it)
+    for (const badge of document.querySelectorAll(`[data-badge="${name}"]`)) {
+      badge.hidden = !n;
+      badge.textContent = n;
+    }
   }
   $("transfers-empty").hidden = transferRows.size > 0;
   $("notifs-empty").hidden = $("notifs").children.length > 0;
 }
 
-for (const b of document.querySelectorAll(".nav__item")) b.addEventListener("click", () => showPage(b.dataset.page));
+for (const b of navItems) b.addEventListener("click", () => showPage(b.dataset.page));
 
 // ---- App picker -----------------------------------------------------------
 
@@ -682,18 +738,20 @@ const settingsForm = $("settings-form");
 // Enter in the name field must not reload the page.
 settingsForm.addEventListener("submit", (e) => e.preventDefault());
 
-// Side-by-side choices: the highlight is one piece that slides to the pick.
-for (const seg of document.querySelectorAll(".seg")) seg.prepend(el("span", "seg__thumb"));
-function placeThumbs() {
-  for (const seg of document.querySelectorAll(".seg")) {
-    const label = seg.querySelector("input:checked")?.parentElement;
-    if (!label?.offsetWidth) continue; // nothing picked, or the page isn't showing
-    const thumb = seg.firstElementChild;
-    thumb.style.width = `${label.offsetWidth}px`;
-    thumb.style.transform = `translateX(${label.offsetLeft}px)`;
+// Side-by-side choices glide the same way.
+const choices = [...document.querySelectorAll(".seg")].map((row) => {
+  const labels = [...row.children];
+  return { row, labels, glide: addGlide(row) };
+});
+function glideChoices() {
+  for (const { row, labels, glide } of choices) {
+    const index = labels.findIndex((l) => l.querySelector("input").checked);
+    if (index < 0 || !row.offsetWidth) continue; // nothing picked, or the page isn't showing
+    const l = labels[index];
+    moveGlide(glide, index, l.offsetLeft, row.clientWidth - l.offsetLeft - l.offsetWidth);
   }
 }
-window.addEventListener("resize", placeThumbs);
+window.addEventListener("resize", glideChoices);
 
 // The one line under a choice says what the picked option means.
 function renderSettingsHints() {
@@ -786,7 +844,7 @@ async function applyLanguage(s) {
 settingsForm.addEventListener("change", async () => {
   const form = readSettingsForm();
   applyTheme(form.theme, form.backdrop);
-  placeThumbs();
+  glideChoices();
   renderSettingsHints();
   try {
     await invoke("set_settings", { settings: form });
@@ -818,7 +876,8 @@ function refreshDynamic() {
   renderPairedDevices();
   renderSettingsHints();
   renderBadges();
-  placeThumbs();
+  glideNav();
+  glideChoices();
   if (pairAsk) pairAsk.render();
   if (pictureOf && $("picture").open) renderPicture();
   if ($("pc-name")) $("pc-name").placeholder = computerName;
