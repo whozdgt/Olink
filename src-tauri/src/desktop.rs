@@ -73,7 +73,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &quit])?;
     let _ = TRAY.set(TrayMenu { status, open, quit });
     TrayIconBuilder::with_id("main")
-        .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))?)
+        .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .tooltip("Olink")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {

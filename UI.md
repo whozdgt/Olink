@@ -12,7 +12,7 @@ framework, no build step, no bundler: what's in `src/` is what runs.
 | `src/i18n.js` | Loads `src/locales/<lang>.json` and fills the page. `t(key, vars)` for text built in script |
 | `src/locales/` | i18next JSON catalogs (`en`, `zh-CN`). The Rust backend embeds the same files. See `src/locales/README.md` |
 | `src/styles.css` | All styling, in the design language of [Streamline](https://github.com/whozdgt/streamline): CSS variables on `:root` are the dark **Midnight** theme, and `prefers-color-scheme: light` swaps in **Classic** |
-| `src/assets/` | The icon: `olink.svg` (Midnight) and `olink-classic.svg` (Classic); the top bar's `<picture>` picks one with the theme. `glass-midnight.webp` and `glass-classic.webp` are the Liquid glass backgrounds |
+| `src/assets/` | The logo: `olink.svg` (the full name, for 128 px and up) and `olink-mark.svg` (just the O, for small sizes: the top bar, the tray). The files in `src-tauri/icons` are made from these two. `glass-midnight.webp` and `glass-classic.webp` are the Liquid glass backgrounds |
 | `src/fonts/` | TeX Gyre Heros Bold for the phone's name, and optionally Inter (falls back to the system UI font). See `src/fonts/README.md` |
 
 Preview it in any browser without the app: serve `src/` (for example

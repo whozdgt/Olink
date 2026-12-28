@@ -742,17 +742,13 @@ function fillSettingsForm(s) {
 }
 
 // Settings → Look: "system" leaves it to prefers-color-scheme; the other
-// two force a theme (styles.css keys on <html data-theme>), header icon too. The background
+// two force a theme (styles.css keys on <html data-theme>). The background
 // (glass or plain) is separate: <html data-bg>.
 function applyTheme(theme, backdrop) {
   const root = document.documentElement;
   root.dataset.bg = backdrop === "plain" ? "plain" : "glass";
   if (theme === "midnight" || theme === "classic") root.dataset.theme = theme;
   else delete root.dataset.theme;
-  const light = $("brand-light");
-  if (light) {
-    light.media = theme === "classic" ? "all" : theme === "midnight" ? "not all" : "(prefers-color-scheme: light)";
-  }
 }
 
 // ---- First start: choose the language ----------------------------------------------

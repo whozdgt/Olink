@@ -277,7 +277,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 22px 10px; }
 .brand { display: flex; align-items: center; gap: 9px; }
 .brand__mark { width: 30px; height: 30px; display: block; }
-.brand__mark-swap { display: contents; }
 .brand__title { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
 .top__right { display: flex; align-items: center; gap: 16px; min-width: 0; }
 
@@ -334,6 +333,9 @@ h1, h2, h3, h4, p { margin: 0; }
   gap: 4px;
   padding: 6px;
   border-radius: var(--r-pill);
+  /* Apps scroll right underneath, so it blurs more than the panes do. */
+  -webkit-backdrop-filter: blur(48px) saturate(1.5);
+  backdrop-filter: blur(48px) saturate(1.5);
 }
 :root[data-bg="plain"] .nav { background: var(--surface); }
 .nav__item {

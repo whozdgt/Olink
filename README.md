@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src/assets/olink.svg">
-    <img src="src/assets/olink-classic.svg" width="112" alt="Olink">
-  </picture>
+  <img src="src/assets/olink.svg" width="128" alt="Olink">
 </p>
 
 <h1 align="center">Olink</h1>
@@ -106,9 +103,9 @@ touchpad, notifications, clipboard sharing, start on login.
 Olink follows your desktop's light or dark setting, using the two themes of
 its sister app [Streamline](https://github.com/whozdgt/streamline):
 **Midnight** when dark (black, every word in the accent green, rounded
-shapes) and **Classic** when light (square corners, black text). The icon
-has a version for each. Settings can keep one theme all the time, and switches
-the background between **Liquid glass** and **Plain**.
+shapes) and **Classic** when light (square corners, black text). Settings
+can keep one theme all the time, and switches the background between
+**Liquid glass** and **Plain**.
 
 ## Security
 
