@@ -221,6 +221,17 @@ function glideNav() {
   moveGlide(navGlide, index, end + index * step, end + (navItems.length - 1 - index) * step);
 }
 
+// Closing a dialog hands focus back to whatever opened it. That's what a
+// keyboard user needs; after a mouse click it would only leave a stray outline.
+let usingKeys = false;
+window.addEventListener("keydown", () => (usingKeys = true), true);
+window.addEventListener("pointerdown", () => (usingKeys = false), true);
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.addEventListener("close", () => {
+    if (!usingKeys) document.activeElement?.blur();
+  });
+}
+
 // ---- Pages -------------------------------------------------------------------
 
 let page = "phone";

@@ -568,6 +568,11 @@ h1, h2, h3, h4, p { margin: 0; }
 .hero__art img { display: block; height: 100%; width: auto; max-width: 300px; object-fit: contain; transform: rotate(var(--lean)); transition: opacity 320ms, transform 620ms var(--spring); }
 .hero__art .is-photo { --lean: 0deg; }
 .hero__art:hover:not(:disabled) img { transform: rotate(var(--lean)) scale(1.025); }
+/* Keyboard focus traces the phone's own outline, lean and all, not a box. */
+.hero__art:focus-visible, .saved-device__art:focus-visible { outline: none; }
+.hero__art:focus-visible img, .saved-device__art:focus-visible img {
+  filter: drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 2px 0 var(--ink)) drop-shadow(0 -2px 0 var(--ink));
+}
 .is-photo { border-radius: 14px; }
 .hero__pencil {
   position: absolute;
