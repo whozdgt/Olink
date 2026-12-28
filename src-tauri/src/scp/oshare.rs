@@ -305,7 +305,8 @@ async fn receive_session(info: &OshareInfo, ip: &str, port: u16) -> anyhow::Resu
                         Ok(saved) => {
                             for (p, n) in saved {
                                 println!("  ★ FILE saved: {} ({n} bytes)", p.display());
-                                if offer.files.len() == 1 && saved_names.is_empty() {
+                                // One loose file: a picture in a folder isn't "the" picture sent.
+                                if offer.files.len() == 1 && !f.is_folder && folder.is_empty() && saved_names.is_empty() {
                                     image_notified = crate::phone_image::received_file(&p);
                                 }
                                 got += n;

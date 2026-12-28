@@ -102,8 +102,10 @@ fn copy(bytes: &[u8]) -> anyhow::Result<()> {
 enum Kind {
     Preview,
     Image,
-    /// Already on the clipboard.
+    /// A screenshot, already on the clipboard.
     Copied,
+    /// A picture sent from the phone, already on the clipboard.
+    Sent,
 }
 
 pub fn receive(bytes: Vec<u8>, is_preview: bool) {
@@ -117,8 +119,13 @@ pub fn receive(bytes: Vec<u8>, is_preview: bool) {
     notify(bytes, if is_preview { Kind::Preview } else { Kind::Image });
 }
 
+/// A single file arrived from the phone. A picture goes on the clipboard
+/// (if that's on) and gets its own notification: true when that notification
+/// replaces the plain "file received" one.
 pub fn received_file(path: &Path) -> bool {
-    if !crate::settings::get().share_clipboard || !crate::settings::get().desktop_notifications { return false; }
+    let settings = crate::settings::get();
+    let copy_it = settings.copy_received_pictures;
+    if !settings.share_clipboard || !(copy_it || settings.desktop_notifications) { return false; }
     let Ok(mut file) = std::fs::File::open(path) else { return false };
     let mut header = [0; 12];
     if file.read_exact(&mut header).is_err() || clipboard::image_type(&header).is_none() { return false; }
@@ -126,8 +133,25 @@ pub fn received_file(path: &Path) -> bool {
     if file.take(clipboard::MAX_CLIP as u64).read_to_end(&mut data).is_err() || data.len() > clipboard::MAX_CLIP {
         return false;
     }
-    notify(data, Kind::Image);
-    true
+    if !copy_it {
+        notify(data, Kind::Image);
+        return settings.desktop_notifications;
+    }
+    tokio::spawn(async move {
+        let image = data.clone();
+        match tokio::task::spawn_blocking(move || copy(&image)).await {
+            Ok(Ok(())) => {
+                println!("  ★ received picture copied to the Linux clipboard");
+                notify(data, Kind::Sent);
+            }
+            Ok(Err(e)) => {
+                println!("  ! could not copy the received picture: {e:#}");
+                notify(data, Kind::Image);
+            }
+            Err(e) => println!("  ! could not copy the received picture: {e}"),
+        }
+    });
+    settings.desktop_notifications
 }
 
 fn notify(bytes: Vec<u8>, kind: Kind) {
@@ -140,10 +164,11 @@ fn notify(bytes: Vec<u8>, kind: Kind) {
             Kind::Preview => ("notify.preview", "notify.copy_open"),
             Kind::Image => ("notify.image", "notify.copy_open"),
             Kind::Copied => ("notify.screenshot", "notify.screenshot_body"),
+            Kind::Sent => ("notify.picture", "notify.picture_body"),
         };
         let mut cmd = tokio::process::Command::new("notify-send");
         cmd.args(["--app-name=Olink", "--icon=olink", "--expire-time=20000"]);
-        if kind != Kind::Copied {
+        if matches!(kind, Kind::Preview | Kind::Image) {
             cmd.arg(format!("--action=copy={}", crate::i18n::t("notify.copy", &[])));
         }
         cmd.arg(format!("--action=open={}", crate::i18n::t("notify.open", &[])))

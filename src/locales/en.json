@@ -99,7 +99,8 @@
       "label": "Notifications and clipboard",
       "desktop": "Show phone notifications as desktop pop-ups",
       "clip": "Share the clipboard with the phone (passwords from password managers are never sent)",
-      "screenshots": "Copy screenshots I take on the phone, ready to paste here"
+      "screenshots": "Copy screenshots I take on the phone, ready to paste here",
+      "pictures": "Copy a picture I send from the phone, ready to paste here"
     },
     "background": {
       "label": "Running in the background",
@@ -185,7 +186,9 @@
     "open": "Open",
     "copy_open": "Copy or open",
     "screenshot": "Screenshot copied",
-    "screenshot_body": "Taken on your phone, ready to paste."
+    "screenshot_body": "Taken on your phone, ready to paste.",
+    "picture": "Picture copied",
+    "picture_body": "Sent from your phone, ready to paste. Also saved in Downloads/Olink."
   },
   "status": {
     "already_running": "Olink is already running; showing it."

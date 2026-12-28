@@ -504,6 +504,7 @@ function readSettingsForm() {
     desktop_notifications: f.desktop_notifications.checked,
     share_clipboard: f.share_clipboard.checked,
     copy_screenshots: f.copy_screenshots.checked,
+    copy_received_pictures: f.copy_received_pictures.checked,
     start_on_login: f.start_on_login.checked,
     theme: f.theme.value || "system",
     pc_name: f.pc_name.value.trim(),
@@ -519,6 +520,7 @@ function fillSettingsForm(s) {
   f.desktop_notifications.checked = !!s.desktop_notifications;
   f.share_clipboard.checked = !!s.share_clipboard;
   f.copy_screenshots.checked = !!s.copy_screenshots;
+  f.copy_received_pictures.checked = !!s.copy_received_pictures;
   f.start_on_login.checked = !!s.start_on_login;
   f.theme.value = s.theme || "system";
   f.pc_name.value = s.pc_name || "";
@@ -642,6 +644,7 @@ let demoSettings = {
   desktop_notifications: true,
   share_clipboard: true,
   copy_screenshots: true,
+  copy_received_pictures: true,
   start_on_login: true,
   theme: "system",
   pc_name: "",

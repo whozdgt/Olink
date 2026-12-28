@@ -99,7 +99,8 @@
       "label": "通知与剪贴板",
       "desktop": "将手机通知显示为桌面弹窗",
       "clip": "与手机共享剪贴板（密码管理器中的密码永远不会发送）",
-      "screenshots": "自动复制手机上的截图，可在此电脑直接粘贴"
+      "screenshots": "自动复制手机上的截图，可在此电脑直接粘贴",
+      "pictures": "自动复制从手机发送过来的图片，可在此电脑直接粘贴"
     },
     "background": {
       "label": "后台运行",
@@ -185,7 +186,9 @@
     "open": "打开",
     "copy_open": "复制或打开",
     "screenshot": "截图已复制",
-    "screenshot_body": "来自你的手机，可以直接粘贴。"
+    "screenshot_body": "来自你的手机，可以直接粘贴。",
+    "picture": "图片已复制",
+    "picture_body": "来自你的手机，可以直接粘贴。也已保存到 Downloads/Olink。"
   },
   "status": {
     "already_running": "Olink 已在运行，正在把它显示出来。"
