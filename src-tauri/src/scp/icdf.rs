@@ -21,6 +21,7 @@ pub const MAGIC: &[u8; 4] = b"ICDF";
 
 pub const CMD_SERVER_DATA_TO_CLIENT: u8 = 2;
 pub const CMD_CLOSE_TO_CLIENT: u8 = 3;
+pub const CMD_CANCEL_TO_CLIENT: u8 = 4;
 pub const CMD_HEAD: u8 = 7;
 pub const CMD_DATA_TO_SERVER: u8 = 8;
 pub const CMD_HALF_CLOSE: u8 = 9;

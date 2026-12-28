@@ -123,6 +123,9 @@ pub struct Settings {
     /// Sync the clipboard both ways. Password-manager copies are never sent
     /// to the phone, whatever this says.
     pub share_clipboard: bool,
+    /// Put screenshots taken on the phone on the clipboard (needs
+    /// `share_clipboard`).
+    pub copy_screenshots: bool,
     /// Start (in the tray) when the user logs in.
     pub start_on_login: bool,
     pub theme: Theme,
@@ -138,7 +141,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, start_on_login: true, theme: Theme::System, pc_name: PcName::default(), language: Language::System, setup_done: false, primary_device_id: None }
+        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, copy_screenshots: true, start_on_login: true, theme: Theme::System, pc_name: PcName::default(), language: Language::System, setup_done: false, primary_device_id: None }
     }
 }
 

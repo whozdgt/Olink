@@ -14,6 +14,7 @@ pub mod uibc;
 pub mod odmf;
 pub mod pcsend;
 pub mod phoneapps;
+pub mod phonefile;
 pub mod pcclip;
 pub mod reverse;
 pub mod server;

@@ -262,8 +262,12 @@ fn lenpref(s: &[u8]) -> Vec<u8> {
 
 /// ICDF rpc-method config (stream 0, cmd 15), like `GrpcClientAdapter` sends.
 pub fn icdf_config() -> Vec<u8> {
+    icdf_config_for(METHOD)
+}
+
+pub fn icdf_config_for(method: &str) -> Vec<u8> {
     let mut p = 1u32.to_be_bytes().to_vec();
-    p.extend_from_slice(&lenpref(METHOD.as_bytes()));
+    p.extend_from_slice(&lenpref(method.as_bytes()));
     p.extend_from_slice(&1u16.to_be_bytes()); // type
     p.extend_from_slice(&104u16.to_be_bytes()); // channel
     p.extend_from_slice(&2u32.to_be_bytes()); // flags: encrypt
@@ -273,7 +277,11 @@ pub fn icdf_config() -> Vec<u8> {
 
 /// Stream head (cmd 7): method, metadata (count 0), authority ("").
 pub fn icdf_head(stream: u16) -> Vec<u8> {
-    let mut p = lenpref(METHOD.as_bytes());
+    icdf_head_for(METHOD, stream)
+}
+
+pub fn icdf_head_for(method: &str, stream: u16) -> Vec<u8> {
+    let mut p = lenpref(method.as_bytes());
     p.extend_from_slice(&0u32.to_be_bytes());
     p.extend_from_slice(&0u32.to_be_bytes());
     icdf::frame(stream, icdf::CMD_HEAD, &p)

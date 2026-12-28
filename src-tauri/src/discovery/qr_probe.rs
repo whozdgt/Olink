@@ -409,9 +409,11 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                         let mut svc: std::collections::HashMap<u16, crate::scp::icdf::SessionState> = Default::default();
                         let mut phone_id: [u8; 6] = [0; 6];
                         let mut out = OutClip::default();
+                        let mut files = crate::scp::phonefile::PhoneFiles::default();
                         let mut win = WinChan::default();
                         loop {
                             let deadline = out.deadline;
+                            let files_deadline = files.deadline;
                             tokio::select! {
                                 _ = cancel_rx.changed() => {
                                     if *cancel_rx.borrow() {
@@ -544,6 +546,12 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                         if let Err(e) = epi::write_msg(&mut s, &epi::session_frame(epi::SERVICE_SESSION, &req)).await { println!("  ! write: {e}"); }
                                                     }
                                                 }
+                                                files.note_agents(&agents);
+                                                if agents.iter().any(|a| a.2 == crate::scp::phonefile::PROFILE) {
+                                                    if let Some(c) = cipher.as_ref() {
+                                                        if let Err(e) = files.advance(&mut s, c, &mut svc).await { println!("  ! file from the phone: {e:#}"); }
+                                                    }
+                                                }
                                                 for (_, id, profile, role) in &agents {
                                                     // The consumer (45929) is the one that connected to us; any other is the provider.
                                                     if profile == crate::scp::pcclip::PROFILE && role & 3 == 0 && Some(*id) != out.phone_consumer {
@@ -595,6 +603,11 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                     } else {
                                                         win.session = None;
                                                     }
+                                                } else if profile == crate::scp::phonefile::PROFILE {
+                                                    if let Some(o) = files.answered(status) { crate::phone_image::fetched(o); }
+                                                    if let Some(c) = cipher.as_ref() {
+                                                        if let Err(e) = files.advance(&mut s, c, &mut svc).await { println!("  ! file from the phone: {e:#}"); }
+                                                    }
                                                 } else if status == 0 {
                                                     out.accepted = true;
                                                     if let Some(c) = cipher.as_ref() {
@@ -607,8 +620,11 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                             if sid >= 32 && sid < 1024 && ctrl == 0 {
                                                 if let Some(c) = cipher.as_ref() {
                                                     let st = svc.entry(sid).or_insert_with(|| crate::scp::icdf::SessionState::new(c.fresh()));
-                                                    if let Err(e) = handle_service_frame(&mut s, sid, st, body, peer.ip()).await {
+                                                    if let Err(e) = handle_service_frame(&mut s, sid, st, body, peer.ip(), &mut files).await {
                                                         println!("  ! session {sid}: {e:#}");
+                                                    }
+                                                    if files.is_session(sid) && files.can_start() {
+                                                        if let Err(e) = files.advance(&mut s, c, &mut svc).await { println!("  ! file from the phone: {e:#}"); }
                                                     }
                                                 }
                                             }
@@ -637,6 +653,12 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                             });
                                                         }
                                                         Ok(DbEv::DirectClip) => out.direct = true,
+                                                        Ok(DbEv::Screenshot(wanted)) => {
+                                                            println!("  ★ new screenshot on the phone ({} bytes)", wanted.size);
+                                                            files.want(wanted);
+                                                            let fresh = c.fresh();
+                                                            if let Err(e) = files.advance(&mut s, &fresh, &mut svc).await { println!("  ! file from the phone: {e:#}"); }
+                                                        }
                                                         Ok(DbEv::ClipState(enabled)) => {
                                                             tracing::info!("Phone clipboard enabled: {enabled}");
                                                             out.phone_enabled = Some(enabled);
@@ -748,6 +770,9 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                             println!("  → published clipboard Init relay");
                                         }
                                     }
+                                }
+                                _ = async { tokio::time::sleep_until(files_deadline.unwrap()).await }, if files_deadline.is_some() => {
+                                    if let Some(o) = files.fail("no answer from the phone") { crate::phone_image::fetched(o); }
                                 }
                                 _ = async { tokio::time::sleep_until(deadline.unwrap()).await }, if deadline.is_some() => {
                                     out.deadline = None;
@@ -1015,6 +1040,7 @@ async fn handle_service_frame(
     st: &mut crate::scp::icdf::SessionState,
     body: &[u8],
     peer: std::net::IpAddr,
+    files: &mut crate::scp::phonefile::PhoneFiles,
 ) -> anyhow::Result<()> {
     use crate::scp::{epi, icdf};
     anyhow::ensure!(body.len() >= 3, "short service frame");
@@ -1054,6 +1080,11 @@ async fn handle_service_frame(
                     println!("     ↳ ICDF {ev:?}");
                 }
                 match ev {
+                    icdf::Event::Other { stream, cmd, body } if files.is_session(sid) => {
+                        if let Some(o) = files.on_frame(stream, cmd, &body) {
+                            crate::phone_image::fetched(o);
+                        }
+                    }
                     icdf::Event::Head { stream, method } => {
                         st.methods.insert(stream, method);
                     }
@@ -1323,13 +1354,15 @@ enum CastEv {
 }
 
 /// What a DataBus message asks the connection loop to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum DbEv {
     None,
     /// Phone is Ready for our clipboard.
     ClipReady,
     ClipState(bool),
     DirectClip,
+    /// A screenshot was taken on the phone: fetch it.
+    Screenshot(crate::scp::phonefile::Wanted),
     /// Screencast tapped on the phone (`phone_start_mirror`).
     StartMirror,
     /// The phone's app-list HTTP server is up on this port (`http_msg`).
@@ -1427,7 +1460,9 @@ async fn handle_databus(
                         }
                     }
                     Some("MaterialFlow") => {
-                        crate::phone_image::material(&value);
+                        if let Some(wanted) = crate::phone_image::material(&value) {
+                            return Ok(DbEv::Screenshot(wanted));
+                        }
                     }
                     _ => {}
                 }

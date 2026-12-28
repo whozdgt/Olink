@@ -57,6 +57,7 @@ key.
 |---|---|---|
 | Clipboard, phone → PC | `scp::icdf`, `clipboard` | Service session on the data channel; written with `wl-copy`, else `xclip`. |
 | Clipboard, PC → phone | `scp::pcclip`, `clipboard` | Follows `wl-paste --watch`; where the compositor can't (GNOME, KDE Plasma 6.5+, X11) polls `xclip`. Password-manager copies are skipped. |
+| Screenshots, phone → clipboard | `scp::phonefile`, `phone_image` | The phone announces a screenshot on the DataBus (`MaterialFlow`); Olink fetches it by path from `app:fileservice` (`FileService/readFile`) and copies it as PNG. Pictures *copied* on the phone aren't sent to a PC. |
 | Files, phone → PC | `scp::oshare`, `protocol` | The phone's OPPO Share server; mutual TLS with the cert it sends. Saved to `~/Downloads/Olink`. |
 | Files, PC → phone | `scp::pcsend`, `protocol` | Olink runs a TLS WebSocket + HTTPS server on **46890**; the phone pulls. |
 | Notifications, battery | `scp::dbr` (via `discovery::qr_probe`) | DataBus topics; Olink asks the phone to forward notifications. |
@@ -94,6 +95,7 @@ src-tauri/src/
     epi.rs                    data channel: peer descriptors, KSC proof
     icdf.rs  dbr.rs           service sessions; DataBus publish/subscribe
     pcclip.rs                 PC → phone clipboard
+    phonefile.rs              fetch a file from the phone by path (screenshots)
     oshare.rs  pcsend.rs      files, phone → PC and PC → phone
     odmf.rs  castrx.rs  uibc.rs  phoneapps.rs   the phone screen
   protocol/                 OPPO Share message types and TLS (from the Windows SDK)

@@ -98,7 +98,8 @@
     "notify": {
       "label": "Notifications and clipboard",
       "desktop": "Show phone notifications as desktop pop-ups",
-      "clip": "Share the clipboard with the phone (passwords from password managers are never sent)"
+      "clip": "Share the clipboard with the phone (passwords from password managers are never sent)",
+      "screenshots": "Copy screenshots I take on the phone, ready to paste here"
     },
     "background": {
       "label": "Running in the background",
@@ -182,7 +183,9 @@
     "image": "Image from phone",
     "copy": "Copy",
     "open": "Open",
-    "copy_open": "Copy or open"
+    "copy_open": "Copy or open",
+    "screenshot": "Screenshot copied",
+    "screenshot_body": "Taken on your phone, ready to paste."
   },
   "status": {
     "already_running": "Olink is already running; showing it."
