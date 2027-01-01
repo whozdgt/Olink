@@ -569,13 +569,30 @@ fn swipe_origin(x: f64, y: f64, dx: f64, dy: f64, w: f64, h: f64) -> (f64, f64) 
 
 type SharedChannel = Arc<Mutex<Option<gst_webrtc::WebRTCDataChannel>>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PointerTouch {
+    Idle,
+    Left,
+    LongPress,
+}
+
+const RIGHT_CLICK_HOLD: std::time::Duration = std::time::Duration::from_millis(750);
+
+fn send_long_press(context: &glib::MainContext, down: impl FnOnce(), up: impl FnOnce() + Send + 'static) {
+    down();
+    context.spawn(async move {
+        glib::timeout_future(RIGHT_CLICK_HOLD).await;
+        up();
+    });
+}
+
 /// Forward the video window's mouse/keyboard (GstNavigation, in video-frame
 /// coordinates) to the phone as UIBC on our data channel.
 fn forward_input(sink_pad: &gst::Pad, channel: SharedChannel, w: u16, h: u16) {
     use super::uibc;
     use gstreamer_video::NavigationEvent as N;
     let t0 = std::time::Instant::now();
-    let pressed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let pointer = Arc::new(Mutex::new(PointerTouch::Idle));
     // Trackpads send smooth fractional deltas (≈0.1 per event); the phone
     // takes whole AXIS_VSCROLL/HSCROLL steps. Accumulate and send the whole
     // part, keeping the remainder. (Rounding each event threw them all away.)
@@ -607,7 +624,7 @@ fn forward_input(sink_pad: &gst::Pad, channel: SharedChannel, w: u16, h: u16) {
         let now = t0.elapsed().as_millis() as u64;
         let clamp = |x: f64, max: u16| x.max(0.0).min(max.saturating_sub(1) as f64) as u32;
         let mut msgs: Vec<Vec<u8>> = vec![];
-        use std::sync::atomic::Ordering::SeqCst;
+        let mut touch = pointer.lock().unwrap();
         // glimagesink on Wayland reports evdev codes (BTN_LEFT=272, BTN_RIGHT=273,
         // BTN_MIDDLE=274); waylandsink/X11 sinks use 1/3/2. Normalise to 1/2/3.
         let btn = |b: i32| match b { 272 => 1, 273 => 3, 274 => 2, b => b };
@@ -619,30 +636,53 @@ fn forward_input(sink_pad: &gst::Pad, channel: SharedChannel, w: u16, h: u16) {
             other => other,
         };
         match nav {
-            N::MouseButtonPress { button: 1, x, y, .. } => {
-                pressed.store(true, SeqCst);
+            N::MouseButtonPress { button: 1, x, y, .. } if *touch != PointerTouch::LongPress => {
+                *touch = PointerTouch::Left;
                 msgs.push(uibc::touch(uibc::TouchAction::Down, clamp(x, w), clamp(y, h), w, h, now));
             }
-            N::MouseButtonRelease { button: 1, x, y, .. } => {
-                if pressed.swap(false, SeqCst) {
-                    msgs.push(uibc::touch(uibc::TouchAction::Up, clamp(x, w), clamp(y, h), w, h, now));
-                }
+            N::MouseButtonRelease { button: 1, x, y, .. } if *touch == PointerTouch::Left => {
+                *touch = PointerTouch::Idle;
+                msgs.push(uibc::touch(uibc::TouchAction::Up, clamp(x, w), clamp(y, h), w, h, now));
             }
-            // Right click = Back, middle click = Home.
-            N::MouseButtonRelease { button: 3, .. } => {
-                msgs.push(uibc::key(true, 4, 0, now));
-                msgs.push(uibc::key(false, 4, 0, now));
+            N::MouseButtonPress { button: 3, x, y, .. } if *touch == PointerTouch::Idle => {
+                if swipe.as_ref().is_some_and(|(_, state)| state.lock().unwrap().as_ref().is_some_and(|sw| sw.down)) {
+                    return gst::PadProbeReturn::Ok;
+                }
+                let Some(ch) = channel.lock().unwrap().as_ref().cloned() else { return gst::PadProbeReturn::Ok };
+                if ch.property::<gst_webrtc::WebRTCDataChannelState>("ready-state") != gst_webrtc::WebRTCDataChannelState::Open {
+                    return gst::PadProbeReturn::Ok;
+                }
+                let (x, y) = (clamp(x, w), clamp(y, h));
+                *touch = PointerTouch::LongPress;
+                let (pointer, weak_channel) = (Arc::downgrade(&pointer), ch.downgrade());
+                send_long_press(
+                    &glib::MainContext::default(),
+                    || {
+                        let down = uibc::touch(uibc::TouchAction::Down, x, y, w, h, t0.elapsed().as_millis() as u64);
+                        ch.send_data(Some(&glib::Bytes::from_owned(down)));
+                    },
+                    move || {
+                        let Some(pointer) = pointer.upgrade() else { return };
+                        let mut touch = pointer.lock().unwrap();
+                        if let Some(ch) = weak_channel.upgrade() {
+                            let up = uibc::touch(uibc::TouchAction::Up, x, y, w, h, t0.elapsed().as_millis() as u64);
+                            ch.send_data(Some(&glib::Bytes::from_owned(up)));
+                        }
+                        *touch = PointerTouch::Idle;
+                    },
+                );
             }
             N::MouseButtonRelease { button: 2, .. } => {
                 msgs.push(uibc::key(true, 3, 0, now));
                 msgs.push(uibc::key(false, 3, 0, now));
             }
-            N::MouseMove { x, y, .. } if pressed.load(SeqCst) => {
+            N::MouseMove { x, y, .. } if *touch == PointerTouch::Left => {
                 msgs.push(uibc::touch(uibc::TouchAction::Move, clamp(x, w), clamp(y, h), w, h, now));
             }
+            N::MouseScroll { .. } if *touch == PointerTouch::LongPress => {}
             // Swipe mode: the two-finger gesture becomes a finger drag, so
             // launcher gestures (app drawer, home pages) work too.
-            N::MouseScroll { x, y, delta_x, delta_y, .. } if swipe.is_some() && !pressed.load(SeqCst) => {
+            N::MouseScroll { x, y, delta_x, delta_y, .. } if swipe.is_some() && *touch == PointerTouch::Idle => {
                 let (scale, state) = swipe.as_ref().unwrap();
                 let mut guard = state.lock().unwrap();
                 let fresh = guard.is_none();
@@ -863,6 +903,27 @@ fn build_window(sink: &gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedS
 /// `gst.gl.GLDisplay` context alive prevents that premature `eglTerminate()`.
 static HELD_GL_DISPLAYS: Mutex<Vec<gst::Context>> = Mutex::new(Vec::new());
 
+fn configure_decode_element(element: &gst::Element) {
+    let Some(factory) = element.factory() else { return };
+    let name = factory.name();
+    if matches!(name.as_str(), "rtph264depay" | "rtph265depay") {
+        // Older GStreamer versions do not have these properties on H.265.
+        for property in ["request-keyframe", "wait-for-keyframe"] {
+            if element.find_property(property).is_some() {
+                element.set_property(property, true);
+            }
+        }
+    } else if factory.klass().contains("Decoder") && factory.klass().contains("Video") {
+        if element.find_property("output-corrupt").is_some() {
+            element.set_property("output-corrupt", false);
+        }
+        if element.find_property("discard-corrupted-frames").is_some() {
+            element.set_property("discard-corrupted-frames", true);
+        }
+        println!("  ★ cast video decoder: {name}");
+    }
+}
+
 /// webrtcbin src pad → decodebin → video window / audio output.
 fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel, id: u64, out: tokio::sync::mpsc::UnboundedSender<Value>) -> anyhow::Result<()> {
     if pad.current_caps().or_else(|| Some(pad.query_caps(None))).is_some_and(|c| c.structure(0).is_some_and(|s| s.get::<&str>("media").ok() == Some("video"))) {
@@ -876,11 +937,11 @@ fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel
             gst::PadProbeReturn::Ok
         });
     }
-    let decode = gst::ElementFactory::make("decodebin").build()?;
-    pipeline.add(&decode)?;
-    decode.sync_state_with_parent()?;
-    pad.link(&decode.static_pad("sink").ok_or_else(|| anyhow::anyhow!("decodebin has no sink"))?)?;
+    let decode = gst::ElementFactory::make("decodebin").build()?.downcast::<gst::Bin>()
+        .map_err(|_| anyhow::anyhow!("decodebin is not a GStreamer bin"))?;
+    decode.connect_element_added(|_, element| configure_decode_element(element));
     let pipeline_weak = pipeline.downgrade();
+    let input_pad = pad.downgrade();
     decode.connect_pad_added(move |_, dpad| {
         let channel = channel.clone();
         let Some(pipeline) = pipeline_weak.upgrade() else { return };
@@ -915,6 +976,11 @@ fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel
                 }
                 let ok = synced && bin.static_pad("sink").is_some_and(|p| dpad.link(&p).is_ok());
                 if ok && name.starts_with("video/") {
+                    if let Some(rtp_caps) = input_pad.upgrade().and_then(|pad| pad.current_caps()) {
+                        if let Some(codec) = rtp_caps.structure(0).and_then(|s| s.get::<&str>("encoding-name").ok()) {
+                            println!("  ★ cast video codec: {codec}");
+                        }
+                    }
                     let s = caps.structure(0);
                     let w = s.and_then(|s| s.get::<i32>("width").ok()).unwrap_or(1080) as u16;
                     let h = s.and_then(|s| s.get::<i32>("height").ok()).unwrap_or(2376) as u16;
@@ -924,7 +990,7 @@ fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel
                             gst::PadProbeReturn::Ok
                         });
                         forward_input(&p, channel.clone(), w, h);
-                        println!("  ★ input: click/drag = touch, wheel = scroll, right-click = Back, middle-click = Home, typing = keys ({w}×{h})");
+                        println!("  ★ input: click/drag = touch, wheel = scroll, right-click = long press, Esc = Back, middle-click = Home, typing = keys ({w}×{h})");
                     }
                 }
                 println!("  {} decoded {name} → {}", if ok { "★" } else { "!" }, if name.starts_with("video/") { "window" } else { "speakers" });
@@ -932,6 +998,9 @@ fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel
             Err(e) => println!("  ! webrtc sink: {e}"),
         }
     });
+    pipeline.add(&decode)?;
+    decode.sync_state_with_parent()?;
+    pad.link(&decode.static_pad("sink").ok_or_else(|| anyhow::anyhow!("decodebin has no sink"))?)?;
     Ok(())
 }
 
@@ -940,6 +1009,40 @@ use std::str::FromStr;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_press_sends_down_immediately_and_delays_up() {
+        use std::time::{Duration, Instant};
+        let context = glib::MainContext::new();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut down_at = None;
+        send_long_press(&context, || down_at = Some(Instant::now()), move || {
+            tx.send(Instant::now()).unwrap();
+        });
+        let down_at = down_at.expect("Down was not sent immediately");
+        let result = context.block_on(futures_util::future::select(
+            Box::pin(rx),
+            glib::timeout_future(Duration::from_secs(3)),
+        ));
+        let futures_util::future::Either::Left((Ok(up_at), _)) = result else {
+            panic!("Up was not sent before timeout");
+        };
+        assert!(up_at.duration_since(down_at) >= RIGHT_CLICK_HOLD);
+    }
+
+    #[test]
+    fn h26x_depayloaders_recover_at_a_keyframe_after_loss() {
+        gst::init().unwrap();
+        for name in ["rtph264depay", "rtph265depay"] {
+            let depay = gst::ElementFactory::make(name).build().unwrap();
+            configure_decode_element(&depay);
+            for property in ["request-keyframe", "wait-for-keyframe"] {
+                if name == "rtph264depay" || gst::version() >= (1, 26, 0, 0) {
+                    assert!(depay.property::<bool>(property), "{name}: {property}");
+                }
+            }
+        }
+    }
 
     /// Our offer must ask for transport-cc feedback and carry the bitrate
     /// hints, or the phone's sender stays at its low start bitrate.

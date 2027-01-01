@@ -189,9 +189,11 @@ Key (0): action u8, Android keycode u32, meta u32, deviceId u32. Scroll (3):
 x, y u32, w, h u16, hscroll, vscroll i32, deviceId. Window events come from
 GstNavigation; **waylandsink has no scroll support**, so the window is
 glimagesink (`OPLUS_CAST_SINK` to override). Trackpad deltas are fractional
-and accumulated. Mapping: click/drag = touch, wheel = scroll, right click =
-Back, middle click = Home, keys → Android keycodes. Tap/drag/keys confirmed
-working; trackpad scroll fix (glimagesink) not yet confirmed.
+and accumulated. Mapping: left click/drag = touch, right click = 750 ms
+touch hold at the pointer, middle click = Home, Esc = Back, other keys →
+Android keycodes. The GTK window also has a Back button.
+For troubleshooting, `cast video codec:` in the Olink log reports the codec
+from the incoming video stream, not just the phone's advertised choices.
 
 **Video window vs input (2026-11-20):** glimagesink on Wayland: smooth
 scroll, **no keyboard** (no wl_keyboard). glimagesink via XWayland: keys,
@@ -257,6 +259,12 @@ POST `search_app` / `install_app`.
 
 Tuning: 200 ms jitter buffer (`OPLUS_CAST_LATENCY`), NACK, 1080×2376@60 by
 default (`OPLUS_CAST_SIZE=WxH[@fps]`), leaky video queue.
+The requested FPS is a hint to the phone; `cast stats` reports the measured
+decoded FPS, which can vary. After RTP packet loss, compatible H.264/H.265
+depayloaders request a keyframe and wait for it rather than feeding damaged
+video to the decoder. The log identifies the video decoder actually selected.
+For a rendering comparison, restart with `OPLUS_CAST_SINK=gtksink` to use the
+GTK sink without the default OpenGL path.
 
 Known issues: first run laggy/choppy (fixed by tuning above). Phone and PC were on different
 subnets (192.168.170.x / 192.168.178.x, RTT 10-600 ms).

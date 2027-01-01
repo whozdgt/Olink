@@ -44,6 +44,13 @@ makepkg -si
 
 Uninstall with `sudo pacman -R olink`.
 
+### Ubuntu 26.04 (amd64)
+
+In GitHub Actions, open a successful **Build** run and download the
+`olink-ubuntu-26.04-amd64` artifact. Extract it, then install the package
+with `sudo apt install ./olink_<version>_amd64.deb` (replace `<version>` with
+the version in the filename). A SHA-256 checksum is included.
+
 ### AppImage (any distribution)
 
 Download `Olink-<version>-x86_64.AppImage` from
