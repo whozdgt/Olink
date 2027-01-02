@@ -38,6 +38,18 @@ static RECONNECT_WAKE: std::sync::LazyLock<tokio::sync::Notify> = std::sync::Laz
 /// The user pressed Connect: an automatic attempt still waiting makes way.
 static MANUAL_CONNECT: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
 static ANNOUNCE_WAKE: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
+/// The phone at this address said it has no key for this PC any more (0x14).
+/// It can only connect again after pairing again, so until then Olink stops
+/// asking it (each request pops up on the phone) and says why.
+static KEY_LOST: std::sync::Mutex<Option<std::net::IpAddr>> = std::sync::Mutex::new(None);
+
+fn set_key_lost(ip: Option<std::net::IpAddr>) {
+    *KEY_LOST.lock().unwrap_or_else(|p| p.into_inner()) = ip;
+}
+
+fn key_lost_for(ip: std::net::IpAddr) -> bool {
+    *KEY_LOST.lock().unwrap_or_else(|p| p.into_inner()) == Some(ip)
+}
 
 struct ShutdownGuard(Option<tokio::sync::watch::Sender<bool>>);
 impl Drop for ShutdownGuard {
@@ -455,6 +467,13 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                 return;
                                             }
                                         }
+                                    } else if !authed && m.first() == Some(&epi::AUTH_KSC_ERROR) {
+                                        // The phone lost (or deleted) its key for this PC. Waiting only
+                                        // ends in the phone hanging up, so say so and close now.
+                                        println!("  ! the phone has no key for this computer any more (KSC not found): pair again with the QR code");
+                                        set_key_lost(Some(peer.ip()));
+                                        crate::events::emit(crate::events::Event::Error { msg: crate::i18n::t("error.phone_forgot_pc", &[]) });
+                                        return;
                                     } else if !authed && m.first() == Some(&epi::AUTH_CONFIRM) {
                                         // 0x12 CONFIRM: type, ver, status, Rc2 = H(qs‖tc)[8].
                                         let ok = match (expected_confirm, m.get(3..11)) {
@@ -468,6 +487,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                         }
                                         authed = true;
                                         println!("     AUTH_CONFIRM received — data channel authenticated");
+                                        set_key_lost(None);
                                         if let Some(dev) = auth_dev.take() {
                                             let _ = touch_paired_peer(&dev, peer.ip());
                                         }
@@ -1824,6 +1844,7 @@ fn save_pairing(p: &crate::scp::server::Paired, peer_ip: Option<std::net::IpAddr
         "last_seen": now,
     });
     let path = write_pairing_json(&dir, &p.peer_device_id, &rec)?;
+    set_key_lost(None);
     ANNOUNCE_WAKE.notify_one();
     Ok(path)
 }
@@ -1916,6 +1937,7 @@ pub fn set_primary_device(device_id: &str) -> anyhow::Result<()> {
 
 pub fn forget_device(device_id: &str) -> anyhow::Result<()> {
     anyhow::ensure!(valid_device_id(device_id), "invalid device id");
+    set_key_lost(None);
     let path = pairing_dir()?.join(format!("pairing-{device_id}.json"));
     match std::fs::remove_file(&path) {
         Ok(()) => {}
@@ -1965,6 +1987,8 @@ pub async fn connect_device(device_id: Option<&str>) -> anyhow::Result<()> {
         .filter(|s| !s.is_empty())
         .ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::t("error.device_no_ip", &[])))?
         .parse()?;
+    // Asking would only pop up a request on the phone that can't lead anywhere.
+    anyhow::ensure!(!key_lost_for(ip), "{}", crate::i18n::t("error.phone_forgot_pc", &[]));
     let ksc_alias = hex::decode(rec["ksc_alias"].as_str().unwrap_or_default())?;
     crate::scp::reverse::connect(ip, ONET_PORT, DEVICE_ID, &crate::settings::pc_name(), ksc_alias).await
 }
