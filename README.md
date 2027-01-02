@@ -25,6 +25,9 @@ an OPPO Find X9 Ultra with Arch / CachyOS and Hyprland.
 - Phone notifications as desktop pop-ups, battery level.
 - The phone screen in a window you control with mouse, trackpad and keyboard,
   or just one app while the phone stays free to use.
+- On phones that support native cast text input, focus a text field in the
+  cast window and use your desktop input method (e.g. Fcitx or IBus).
+  Confirmed text goes directly to the phone over Wi-Fi, not via the clipboard.
 - Runs in the tray and starts with your login, using ~35 MB in the
   background: the window (a web view) only exists while it's open.
 
@@ -43,6 +46,13 @@ makepkg -si
 ```
 
 Uninstall with `sudo pacman -R olink`.
+
+### Ubuntu 26.04 (amd64)
+
+In GitHub Actions, open a successful **Build** run and download the
+`olink-ubuntu-26.04-amd64` artifact. Extract it, then install the package
+with `sudo apt install ./olink_<version>_amd64.deb` (replace `<version>` with
+the version in the filename). A SHA-256 checksum is included.
 
 ### AppImage (any distribution)
 
@@ -93,10 +103,17 @@ Open **Olink**, then on the phone go to **Settings → Device connect → PC**
 and scan the QR code. Olink asks whether to allow the phone; only allow it if
 you just scanned the code.
 
+Saved phones are shown even before the network is ready. The pairing QR code
+appears once Olink has a local network address; it does not wait for Bluetooth.
+
 Closing the window keeps Olink in the tray (the phone stays connected);
 **Quit** in the tray menu ends it. **Settings**, in the bar at the
 bottom: theme and background, screen quality, swipe or scroll for the
 touchpad, notifications, clipboard sharing, start on login.
+
+Under **Settings → Phone screen**, **Cast audio gain** boosts only cast
+audio, from 100% to 200%, with peak compression. It applies to the next cast.
+The cast window initially fits the video without stretching or cropping.
 
 ## Themes
 

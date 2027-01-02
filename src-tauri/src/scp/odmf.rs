@@ -194,14 +194,15 @@ async fn write_frame(s: &mut tokio::net::TcpStream, b: &[u8]) -> anyhow::Result<
 }
 
 /// The credential and phone the running server accepts (replaced on re-pair).
-static CURRENT: std::sync::Mutex<Option<(std::sync::Arc<AuthInfo>, std::net::IpAddr)>> = std::sync::Mutex::new(None);
+type CastPeer = (std::sync::Arc<AuthInfo>, std::net::IpAddr, crate::discovery::qr_probe::CastInput);
+static CURRENT: std::sync::Mutex<Option<CastPeer>> = std::sync::Mutex::new(None);
 static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Start the signalling server (once per run); only `phone` may connect. A
 /// later call (the phone reconnected/re-paired) just swaps in the new
 /// credential, since port 46892 is already ours.
-pub async fn start(auth: std::sync::Arc<AuthInfo>, phone: std::net::IpAddr, log_dir: Option<std::path::PathBuf>) -> anyhow::Result<()> {
-    *CURRENT.lock().unwrap() = Some((auth, phone));
+pub async fn start(auth: std::sync::Arc<AuthInfo>, phone: std::net::IpAddr, log_dir: Option<std::path::PathBuf>, input: crate::discovery::qr_probe::CastInput) -> anyhow::Result<()> {
+    *CURRENT.lock().unwrap() = Some((auth, phone, input));
     if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         println!("  ★ ODMF signalling server already running; using the new credential (phone {phone})");
         return Ok(());
@@ -217,7 +218,7 @@ pub async fn start(auth: std::sync::Arc<AuthInfo>, phone: std::net::IpAddr, log_
     tokio::spawn(async move {
         loop {
             let Ok((mut s, from)) = listener.accept().await else { break };
-            let Some((auth, phone)) = CURRENT.lock().unwrap().clone() else { continue };
+            let Some((auth, phone, input)) = CURRENT.lock().unwrap().clone() else { continue };
             if from.ip() != phone {
                 println!("  ! odmf: refusing connection from {from}");
                 continue;
@@ -225,7 +226,7 @@ pub async fn start(auth: std::sync::Arc<AuthInfo>, phone: std::net::IpAddr, log_
             println!("  ★ ODMF: phone connected from {from}");
             let log_dir = log_dir.clone();
             tokio::spawn(async move {
-                if let Err(e) = session(&mut s, &auth, &log_dir).await {
+                if let Err(e) = session(&mut s, &auth, &log_dir, input).await {
                     println!("  ! ODMF session: {e:#}");
                 }
                 println!("  ODMF: phone disconnected");
@@ -235,7 +236,7 @@ pub async fn start(auth: std::sync::Arc<AuthInfo>, phone: std::net::IpAddr, log_
     Ok(())
 }
 
-async fn session(s: &mut tokio::net::TcpStream, auth: &AuthInfo, log_dir: &Option<std::path::PathBuf>) -> anyhow::Result<()> {
+async fn session(s: &mut tokio::net::TcpStream, auth: &AuthInfo, log_dir: &Option<std::path::PathBuf>, input: crate::discovery::qr_probe::CastInput) -> anyhow::Result<()> {
     let (mut rd, mut wr) = s.split();
     // Frames from the phone, read in their own future (read_exact isn't cancel-safe).
     let (frame_tx, mut frame_rx) = tokio::sync::mpsc::unbounded_channel::<anyhow::Result<Vec<u8>>>();
@@ -337,7 +338,7 @@ async fn session(s: &mut tokio::net::TcpStream, auth: &AuthInfo, log_dir: &Optio
                                 replies.push(peer_msg(&pc_codec_msg()));
                             }
                             // The phone is the answerer (isHost: false): we offer.
-                            match super::castrx::Receiver::start(media, peer_tx.clone()) {
+                            match super::castrx::Receiver::start(media, peer_tx.clone(), Some(input.clone())) {
                                 Ok(r) => receiver = Some(r),
                                 Err(e) => println!("  ! WebRTC receiver: {e:#}"),
                             }

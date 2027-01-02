@@ -24,6 +24,7 @@ const APPS = [
 
 let settings = {
   cast_quality: "balanced",
+  cast_audio_gain: 100,
   scroll_mode: "swipe",
   desktop_notifications: true,
   share_clipboard: true,

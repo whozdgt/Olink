@@ -99,6 +99,10 @@
       "balanced_hint": "Right for most Wi-Fi. Applies the next time you show the screen.",
       "sharp_hint": "Full resolution, needs good Wi-Fi. Applies the next time you show the screen."
     },
+    "audio_gain": {
+      "label": "Cast audio gain",
+      "hint": "Applies the next time you show the screen."
+    },
     "scroll": {
       "label": "Touchpad and mouse wheel",
       "swipe": "Swipe",

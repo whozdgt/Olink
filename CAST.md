@@ -79,9 +79,23 @@ Other keys seen: `pc_cast_ability`, `phone_cast_ability`, `phone_start_mirror`,
 
 **Envelope** (`CastDbsReceiver`): DataBus topic **`Oplus_Cast`**, payload
 `{"key": "cast_ability_sync", "value": "<CastMessage JSON>"}` (allowed keys:
-`cast_ability_sync`, `key_events`). `CastMessage` = `{"msg_cmd", "msg_body",
+`cast_ability_sync`, `input_service`, `key_events`). `CastMessage` = `{"msg_cmd", "msg_body",
 "msg_type", "msg_value", "clientId"}`; `handleReceiveData(msg_cmd, msg_body)`.
 So the trigger is `msg_cmd = "rsp_odmf_key"`, `msg_body = <CastParams JSON>`.
+
+**Native text input (verified on OnePlus / ColorOS 16):** During an active
+cast, publish `input_service` on `Oplus_Cast` with the JSON string `{}` as
+`value` to register the phone's cast input service. The phone publishes
+`input_service` messages with `msg_cmd` such as `synergy_pc_input_mode_start`
+and `synergy_pc_input_mode_stop` as editor focus changes. With a Notes
+editor focused, publishing `key_events` on the same topic with a
+`CastMessage` containing `msg_type: 23` and the committed Unicode text in
+`msg_body` inserted that text directly. This uses the authenticated DataBus
+connection, not WebRTC key events or the clipboard. The GTK cast window
+enables the desktop input method only while focused and while the phone
+reports an active editor. It sends finalized text only, and resets any
+composition on focus loss. Keys not handled by the input method still use
+WebRTC UIBC.
 
 **Auth info (PC generates, `AuthUtils.convertAuthInfoToJson`):**
 `{"id": b64(8 random bytes), "public_key": b64(X.509 EC P-256 pubkey),
@@ -189,9 +203,11 @@ Key (0): action u8, Android keycode u32, meta u32, deviceId u32. Scroll (3):
 x, y u32, w, h u16, hscroll, vscroll i32, deviceId. Window events come from
 GstNavigation; **waylandsink has no scroll support**, so the window is
 glimagesink (`OPLUS_CAST_SINK` to override). Trackpad deltas are fractional
-and accumulated. Mapping: click/drag = touch, wheel = scroll, right click =
-Back, middle click = Home, keys → Android keycodes. Tap/drag/keys confirmed
-working; trackpad scroll fix (glimagesink) not yet confirmed.
+and accumulated. Mapping: left click/drag = touch, right click = 750 ms
+touch hold at the pointer, middle click = Home, Esc = Back, other keys →
+Android keycodes. The GTK window also has a Back button.
+For troubleshooting, `cast video codec:` in the Olink log reports the codec
+from the incoming video stream, not just the phone's advertised choices.
 
 **Video window vs input (2026-11-20):** glimagesink on Wayland: smooth
 scroll, **no keyboard** (no wl_keyboard). glimagesink via XWayland: keys,
@@ -257,6 +273,12 @@ POST `search_app` / `install_app`.
 
 Tuning: 200 ms jitter buffer (`OPLUS_CAST_LATENCY`), NACK, 1080×2376@60 by
 default (`OPLUS_CAST_SIZE=WxH[@fps]`), leaky video queue.
+The requested FPS is a hint to the phone; `cast stats` reports the measured
+decoded FPS, which can vary. After RTP packet loss, compatible H.264/H.265
+depayloaders request a keyframe and wait for it rather than feeding damaged
+video to the decoder. The log identifies the video decoder actually selected.
+For a rendering comparison, restart with `OPLUS_CAST_SINK=gtksink` to use the
+GTK sink without the default OpenGL path.
 
 Known issues: first run laggy/choppy (fixed by tuning above). Phone and PC were on different
 subnets (192.168.170.x / 192.168.178.x, RTT 10-600 ms).
