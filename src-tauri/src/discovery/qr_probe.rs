@@ -152,7 +152,10 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
     // A fresh identity, so the phone treats us as a NEW PC (first-time pair),
     // not as the Windows install it already trusts.
     let device_id = DEVICE_ID;
-    let mut bt = bt_mac().await.unwrap_or_else(|_| "00:00:00:00:00:00".into());
+    if pair_mode {
+        ensure_primary_device();
+        emit_paired_devices();
+    }
 
     // Bind all sockets BEFORE spawning tasks and BEFORE requiring a default route,
     // so booting before Wi-Fi associates never kills the listener.
@@ -180,8 +183,6 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
     let _shutdown = ShutdownGuard(Some(shutdown_tx));
 
     if pair_mode {
-        ensure_primary_device();
-        emit_paired_devices();
         let mut stop = shutdown_rx.clone();
         tokio::spawn(async move {
             use std::time::Duration;
@@ -227,52 +228,16 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
         });
     }
 
-    if let Some(ip) = pinned_ip.clone().or_else(|| local_ip().ok()) {
-        *CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner()) = Some(ip.clone());
-        emit_qr_for_ip(&ip, device_id, &bt);
+    let ip = pinned_ip.clone().or_else(|| local_ip().ok());
+    *CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner()) = ip.clone();
+    if let Some(ip) = &ip {
+        emit_qr_for_ip(ip, device_id, NO_BT_MAC);
         println!("listening on TCP {ONET_PORT}, 10150-10152 and UDP {ONET_PORT} at {ip} — scan the QR now…");
     } else {
-        *CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner()) = None;
         println!("listening on TCP {ONET_PORT}, 10150-10152 and UDP {ONET_PORT} — waiting for network IP…");
     }
 
-    if pinned_ip.is_none() {
-        let mut srx = shutdown_rx.clone();
-        let dev_id = device_id.to_string();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
-                    _ = srx.changed() => break,
-                }
-                if *srx.borrow() {
-                    break;
-                }
-                if let Ok(new_ip) = local_ip() {
-                    let changed = {
-                        let mut g = CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner());
-                        if g.as_deref() != Some(new_ip.as_str()) {
-                            *g = Some(new_ip.clone());
-                            true
-                        } else {
-                            false
-                        }
-                    };
-                    if changed {
-                        if bt == "00:00:00:00:00:00" {
-                            if let Ok(mac) = bt_mac().await {
-                                bt = mac;
-                            }
-                        }
-                        println!("  ★ network address updated to {new_ip} — refreshing QR");
-                        emit_qr_for_ip(&new_ip, &dev_id, &bt);
-                        RECONNECT_WAKE.notify_one();
-                        ANNOUNCE_WAKE.notify_one();
-                    }
-                }
-            }
-        });
-    }
+    tokio::spawn(refresh_pairing_qr(ip, pinned_ip.is_some(), device_id, shutdown_rx.clone()));
 
     if let Some((sdp_src, sdp_qry)) = sdp_sockets {
         let src_reply = sdp_src.clone();
@@ -1032,6 +997,63 @@ async fn send_sdp_announcements(sock: &UdpSocket) {
                 let payload = sdp_announce("", &vip);
                 for port in [SDP_PORT, SDP_SOURCE_PORT] {
                     let _ = sock.send_to(payload.as_bytes(), (ip, port)).await;
+                }
+            }
+        }
+    }
+}
+
+const NO_BT_MAC: &str = "00:00:00:00:00:00";
+
+async fn refresh_pairing_qr(
+    mut advertised_ip: Option<String>,
+    pinned: bool,
+    device_id: &str,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) {
+    use std::time::Duration;
+    const BT_LOOKUP_TIMEOUT: Duration = Duration::from_secs(30);
+    let mut bt = NO_BT_MAC.to_owned();
+    let mut pending_bt = true;
+    // BlueZ can take a full D-Bus timeout at login. Wi-Fi pairing already
+    // works with the placeholder; only enrich the QR if BlueZ replies.
+    let lookup = tokio::time::timeout(BT_LOOKUP_TIMEOUT, bt_mac());
+    tokio::pin!(lookup);
+    loop {
+        tokio::select! {
+            biased;
+            _ = stop.changed() => break,
+            result = &mut lookup, if pending_bt => {
+                pending_bt = false;
+                match result {
+                    Ok(Ok(mac)) if mac != NO_BT_MAC => {
+                        bt = mac;
+                        if let Some(ip) = &advertised_ip {
+                            emit_qr_for_ip(ip, device_id, &bt);
+                        }
+                    }
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => tracing::debug!("Bluetooth address unavailable; using Wi-Fi pairing: {e}"),
+                    Err(e) => tracing::debug!("Bluetooth address lookup timed out; using Wi-Fi pairing: {e}"),
+                }
+                if pinned {
+                    break;
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_secs(2)), if !pinned => {
+                if let Ok(ip) = local_ip() {
+                    if advertised_ip.as_deref() != Some(ip.as_str()) {
+                        *CURRENT_IP.lock().unwrap_or_else(|p| p.into_inner()) = Some(ip.clone());
+                        println!("  ★ network address updated to {ip} — refreshing QR");
+                        emit_qr_for_ip(&ip, device_id, &bt);
+                        advertised_ip = Some(ip);
+                        RECONNECT_WAKE.notify_one();
+                        ANNOUNCE_WAKE.notify_one();
+                        if !pending_bt && bt == NO_BT_MAC {
+                            lookup.set(tokio::time::timeout(BT_LOOKUP_TIMEOUT, bt_mac()));
+                            pending_bt = true;
+                        }
+                    }
                 }
             }
         }

@@ -103,6 +103,9 @@ Open **Olink**, then on the phone go to **Settings → Device connect → PC**
 and scan the QR code. Olink asks whether to allow the phone; only allow it if
 you just scanned the code.
 
+Saved phones are shown even before the network is ready. The pairing QR code
+appears once Olink has a local network address; it does not wait for Bluetooth.
+
 Closing the window keeps Olink in the tray (the phone stays connected);
 **Quit** in the tray menu ends it. **Settings**, in the bar at the
 bottom: theme and background, screen quality, swipe or scroll for the
