@@ -79,9 +79,23 @@ Other keys seen: `pc_cast_ability`, `phone_cast_ability`, `phone_start_mirror`,
 
 **Envelope** (`CastDbsReceiver`): DataBus topic **`Oplus_Cast`**, payload
 `{"key": "cast_ability_sync", "value": "<CastMessage JSON>"}` (allowed keys:
-`cast_ability_sync`, `key_events`). `CastMessage` = `{"msg_cmd", "msg_body",
+`cast_ability_sync`, `input_service`, `key_events`). `CastMessage` = `{"msg_cmd", "msg_body",
 "msg_type", "msg_value", "clientId"}`; `handleReceiveData(msg_cmd, msg_body)`.
 So the trigger is `msg_cmd = "rsp_odmf_key"`, `msg_body = <CastParams JSON>`.
+
+**Native text input (verified on OnePlus / ColorOS 16):** During an active
+cast, publish `input_service` on `Oplus_Cast` with the JSON string `{}` as
+`value` to register the phone's cast input service. The phone publishes
+`input_service` messages with `msg_cmd` such as `synergy_pc_input_mode_start`
+and `synergy_pc_input_mode_stop` as editor focus changes. With a Notes
+editor focused, publishing `key_events` on the same topic with a
+`CastMessage` containing `msg_type: 23` and the committed Unicode text in
+`msg_body` inserted that text directly. This uses the authenticated DataBus
+connection, not WebRTC key events or the clipboard. The GTK cast window
+enables the desktop input method only while focused and while the phone
+reports an active editor. It sends finalized text only, and resets any
+composition on focus loss. Keys not handled by the input method still use
+WebRTC UIBC.
 
 **Auth info (PC generates, `AuthUtils.convertAuthInfoToJson`):**
 `{"id": b64(8 random bytes), "public_key": b64(X.509 EC P-256 pubkey),

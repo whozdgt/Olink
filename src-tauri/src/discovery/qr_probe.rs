@@ -391,6 +391,8 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                         // OPLUS_CAST=1 also starts the cast by itself 8 s after connecting;
                         // OPLUS_CAST=manual waits for Screencast to be tapped on the phone.
                         let (cast_tx, mut cast_rx) = tokio::sync::mpsc::unbounded_channel::<CastEv>();
+                        let (input_mode, input_rx) = tokio::sync::watch::channel(CastInputMode::default());
+                        let mut input_window = None;
                         let notif_tx = cast_tx.clone();
                         let mut cast_tx = std::env::var_os("OPLUS_CAST").is_some().then_some(cast_tx);
                         let cast_mirror_tx = cast_tx.clone();
@@ -494,7 +496,8 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                         if let Some(tx) = cast_tx.take() {
                                             // Peer-message log (SDP, ICE addresses) only when debugging.
                                             let dir = crate::util::debug().then(|| crate::util::private_dir().ok()).flatten();
-                                            match crate::scp::odmf::start(cast_auth.clone(), peer.ip(), dir).await {
+                                            let input = CastInput { tx: tx.clone(), mode: input_rx.clone() };
+                                            match crate::scp::odmf::start(cast_auth.clone(), peer.ip(), dir, input).await {
                                                 Ok(()) => {
                                                     tokio::spawn(async move {
                                                         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -653,6 +656,9 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                             });
                                                         }
                                                         Ok(DbEv::DirectClip) => out.direct = true,
+                                                        Ok(DbEv::CastInput(ready)) if input_window.is_some() => {
+                                                            input_mode.send_modify(|mode| mode.set_ready(ready));
+                                                        }
                                                         Ok(DbEv::Screenshot(wanted)) => {
                                                             println!("  ★ new screenshot on the phone ({} bytes)", wanted.size);
                                                             if files.want(wanted) {
@@ -712,7 +718,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                     if let Some(c) = cipher.as_mut() {
                                         let ip = cached_ip();
                                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-                                        if ev == CastEv::Notifications {
+                                        if matches!(ev, CastEv::Notifications) {
                                             BACKLOG.lock().unwrap_or_else(|p| p.into_inner()).asked = Some(std::time::Instant::now());
                                             let p = serde_json::json!({"key": "HeySynergy_Notification_Add", "value": ""}).to_string();
                                             let payload = crate::scp::dbr::topic_data("Oplus_HeySynergy_PcConnect_SyncNotification_Subscriber", &p, now);
@@ -720,7 +726,7 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                                 Ok(()) => println!("  → asked the phone to forward notifications"),
                                                 Err(e) => println!("  ! publish notification request: {e:#}"),
                                             }
-                                        } else if ev == CastEv::Ability {
+                                        } else if matches!(ev, CastEv::Ability) {
                                             let p = crate::scp::odmf::pc_ability_payload();
                                             let payload = crate::scp::dbr::topic_data("Oplus_MacConnect", &p, now);
                                             match send_dbr(&mut s, c, &mut dbr_msg_id, phone_id, 82, payload).await {
@@ -741,6 +747,27 @@ pub async fn run(args: &[String]) -> anyhow::Result<()> {
                                             match send_dbr(&mut s, c, &mut dbr_msg_id, phone_id, 82, payload).await {
                                                 Ok(()) => println!("  → published MacClientVersion on Oplus_MacConnect"),
                                                 Err(e) => println!("  ! publish MacClientVersion: {e:#}"),
+                                            }
+                                        } else if let CastEv::OpenInput(id) = ev {
+                                            input_window = Some(id);
+                                            input_mode.send_modify(|mode| mode.set_ready(false));
+                                            if let Err(e) = publish_cast_input(&mut s, c, &mut dbr_msg_id, phone_id, now, None).await {
+                                                tracing::warn!("Could not register native cast input: {e:#}");
+                                            }
+                                        } else if let CastEv::CloseInput(id) = ev {
+                                            if input_window == Some(id) {
+                                                input_window = None;
+                                                input_mode.send_modify(|mode| mode.set_ready(false));
+                                            }
+                                        } else if let CastEv::CommitInput(id, mode, live, text) = ev {
+                                            use std::sync::atomic::Ordering;
+                                            if ACTIVE_CONN_ID.load(Ordering::SeqCst) == conn_id
+                                                && live.load(Ordering::Acquire)
+                                                && input_window == Some(id) && mode.ready && *input_mode.borrow() == mode
+                                            {
+                                                if let Err(e) = publish_cast_input(&mut s, c, &mut dbr_msg_id, phone_id, now, Some(&text)).await {
+                                                    tracing::warn!("Could not send native cast text: {e:#}");
+                                                }
                                             }
                                         } else {
                                         let app = match &ev { CastEv::StartApp(a) => Some(a.as_str()), _ => None };
@@ -1174,6 +1201,83 @@ async fn handle_service_frame(
 /// The connected phone's cast trigger, for the app's "Start screen cast".
 static CAST_REQ: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<CastEv>>> = std::sync::Mutex::new(None);
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CastInputMode {
+    pub ready: bool,
+    generation: u64,
+}
+
+impl CastInputMode {
+    fn set_ready(&mut self, ready: bool) {
+        if self.ready != ready {
+            self.ready = ready;
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct CastInput {
+    tx: tokio::sync::mpsc::UnboundedSender<CastEv>,
+    pub mode: tokio::sync::watch::Receiver<CastInputMode>,
+}
+
+impl CastInput {
+    pub fn open(&self, id: u64) {
+        if self.tx.send(CastEv::OpenInput(id)).is_err() {
+            tracing::warn!("Could not register native cast input: phone disconnected");
+        }
+    }
+
+    pub fn close(&self, id: u64) {
+        let _ = self.tx.send(CastEv::CloseInput(id));
+    }
+
+    pub fn commit(&self, id: u64, mode: CastInputMode, live: std::sync::Arc<std::sync::atomic::AtomicBool>, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if text.len() > 4096 {
+            tracing::warn!("Native cast input exceeds 4096 UTF-8 bytes");
+        } else if self.tx.send(CastEv::CommitInput(id, mode, live, text.into())).is_err() {
+            tracing::warn!("Could not send native cast text: phone disconnected");
+        }
+    }
+}
+
+fn cast_input_payload(text: Option<&str>) -> String {
+    use serde_json::json;
+    let (key, message) = match text {
+        Some(text) => ("key_events", json!({"msg_type": 23, "msg_body": text})),
+        None => ("input_service", json!({})),
+    };
+    json!({"key": key, "value": message.to_string()}).to_string()
+}
+
+async fn publish_cast_input(
+    s: &mut (impl tokio::io::AsyncWrite + Unpin),
+    cipher: &mut crate::scp::epi::AppCipher,
+    msg_id: &mut u16,
+    phone: [u8; 6],
+    now: u64,
+    text: Option<&str>,
+) -> anyhow::Result<()> {
+    let payload = crate::scp::dbr::topic_data("Oplus_Cast", &cast_input_payload(text), now);
+    send_dbr(s, cipher, msg_id, phone, 82, payload).await
+}
+
+fn cast_input_ready(topic: &str, message: &serde_json::Value) -> Option<bool> {
+    if topic != "Oplus_Cast" || message["key"] != "input_service" {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(message["value"].as_str()?).ok()?;
+    match value["msg_cmd"].as_str()? {
+        "synergy_pc_input_mode_start" => Some(true),
+        "synergy_pc_input_mode_stop" => Some(false),
+        _ => None,
+    }
+}
+
 /// Ask the connected phone to start casting (as if Screencast was tapped on it).
 /// `app`: a package name to cast just that app; `None` for the whole screen.
 pub fn request_cast(app: Option<String>) -> anyhow::Result<()> {
@@ -1359,7 +1463,7 @@ fn show_desktop_notification(app: &str, title: &str, text: &str) {
 }
 
 /// Screen-cast steps for the connection loop.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 enum CastEv {
     /// Publish pcAbility (phone then offers Screencast for this PC).
     Ability,
@@ -1369,6 +1473,9 @@ enum CastEv {
     StartApp(String),
     /// Ask System UI to forward notifications (not cast-related, same queue).
     Notifications,
+    OpenInput(u64),
+    CloseInput(u64),
+    CommitInput(u64, CastInputMode, std::sync::Arc<std::sync::atomic::AtomicBool>, String),
 }
 
 /// What a DataBus message asks the connection loop to do.
@@ -1387,6 +1494,7 @@ enum DbEv {
     StartMirror,
     /// The phone's app-list HTTP server is up on this port (`http_msg`).
     AppServer(u16),
+    CastInput(bool),
 }
 
 /// Decrypt + log a DataBus (session 8) message; answer a router HELLO with ours.
@@ -1464,6 +1572,9 @@ async fn handle_databus(
     if let Some(msg) = inner.as_ref() {
         let outer: serde_json::Value = serde_json::from_str(&text)?;
         let topic = outer["dbs_msg_topic"]["dbs_topic_name"].as_str().unwrap_or_default();
+        if let Some(ready) = cast_input_ready(topic, msg) {
+            return Ok(DbEv::CastInput(ready));
+        }
         if matches!(topic, "Oplus_MacConnect" | "Oplus_PcConnect") {
             // Its value is the bare word "InitIcdf", not JSON.
             if msg["key"] == "MaterialFlow_InitIcdf" {
@@ -1975,6 +2086,39 @@ mod tests {
     use crate::scp::server::Paired;
     use crate::scp::ukey2::Ukey2Result;
     use crate::scp::Sync;
+
+    #[test]
+    fn native_cast_text_preserves_unicode_in_the_nested_message() {
+        let text = "\u{4f60}\u{597d}\u{ff0c}Olink \u{1f44b}\n\"";
+        let commit: serde_json::Value = serde_json::from_str(&cast_input_payload(Some(text))).unwrap();
+        assert_eq!(commit["key"], "key_events");
+        let message: serde_json::Value = serde_json::from_str(commit["value"].as_str().unwrap()).unwrap();
+        assert_eq!(message, serde_json::json!({"msg_type": 23, "msg_body": text}));
+
+        let open: serde_json::Value = serde_json::from_str(&cast_input_payload(None)).unwrap();
+        assert_eq!(open, serde_json::json!({"key": "input_service", "value": "{}"}));
+    }
+
+    #[test]
+    fn native_cast_focus_rejects_unrelated_messages_and_invalidates_old_commits() {
+        let message = |key, command| serde_json::json!({
+            "key": key, "value": serde_json::json!({"msg_cmd": command}).to_string()
+        });
+        let start = message("input_service", "synergy_pc_input_mode_start");
+        let stop = message("input_service", "synergy_pc_input_mode_stop");
+        assert_eq!(cast_input_ready("Oplus_MacConnect", &start), None);
+        assert_eq!(cast_input_ready("Oplus_Cast", &message("key_events", "synergy_pc_input_mode_start")), None);
+        assert_eq!(cast_input_ready("Oplus_Cast", &message("input_service", "enable_key_event")), None);
+
+        let mut mode = CastInputMode::default();
+        mode.set_ready(cast_input_ready("Oplus_Cast", &start).unwrap());
+        let queued = mode;
+        mode.set_ready(cast_input_ready("Oplus_Cast", &stop).unwrap());
+        assert!(!mode.ready);
+        mode.set_ready(cast_input_ready("Oplus_Cast", &start).unwrap());
+        assert!(mode.ready);
+        assert_ne!(mode, queued);
+    }
 
     fn sample_paired(key_type: i32, model_id: &str, ksc: Vec<u8>) -> Paired {
         Paired {

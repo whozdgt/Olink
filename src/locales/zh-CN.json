@@ -99,6 +99,10 @@
       "balanced_hint": "适合大多数 Wi-Fi。下次显示屏幕时生效。",
       "sharp_hint": "全分辨率，需要良好的 Wi-Fi。下次显示屏幕时生效。"
     },
+    "audio_gain": {
+      "label": "投屏音量增益",
+      "hint": "下次打开投屏时生效。"
+    },
     "scroll": {
       "label": "触控板和鼠标滚轮",
       "swipe": "滑动",

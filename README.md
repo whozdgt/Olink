@@ -25,6 +25,9 @@ an OPPO Find X9 Ultra with Arch / CachyOS and Hyprland.
 - Phone notifications as desktop pop-ups, battery level.
 - The phone screen in a window you control with mouse, trackpad and keyboard,
   or just one app while the phone stays free to use.
+- On phones that support native cast text input, focus a text field in the
+  cast window and use your desktop input method (e.g. Fcitx or IBus).
+  Confirmed text goes directly to the phone over Wi-Fi, not via the clipboard.
 - Runs in the tray and starts with your login, using ~35 MB in the
   background: the window (a web view) only exists while it's open.
 
@@ -104,6 +107,10 @@ Closing the window keeps Olink in the tray (the phone stays connected);
 **Quit** in the tray menu ends it. **Settings**, in the bar at the
 bottom: theme and background, screen quality, swipe or scroll for the
 touchpad, notifications, clipboard sharing, start on login.
+
+Under **Settings → Phone screen**, **Cast audio gain** boosts only cast
+audio, from 100% to 200%, with peak compression. It applies to the next cast.
+The cast window initially fits the video without stretching or cropping.
 
 ## Themes
 

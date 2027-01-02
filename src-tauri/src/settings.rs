@@ -35,6 +35,34 @@ impl CastQuality {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "u16", into = "u16")]
+pub struct CastAudioGain(u16);
+
+impl Default for CastAudioGain {
+    fn default() -> Self { Self(100) }
+}
+
+impl TryFrom<u16> for CastAudioGain {
+    type Error = &'static str;
+
+    fn try_from(percent: u16) -> Result<Self, Self::Error> {
+        if (100..=200).contains(&percent) {
+            Ok(Self(percent))
+        } else {
+            Err("cast audio gain must be between 100 and 200 percent")
+        }
+    }
+}
+
+impl From<CastAudioGain> for u16 {
+    fn from(gain: CastAudioGain) -> Self { gain.0 }
+}
+
+impl CastAudioGain {
+    pub fn multiplier(self) -> f64 { f64::from(self.0) / 100.0 }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ScrollMode {
@@ -128,6 +156,7 @@ impl From<PcName> for String {
 #[serde(default)]
 pub struct Settings {
     pub cast_quality: CastQuality,
+    pub cast_audio_gain: CastAudioGain,
     pub scroll_mode: ScrollMode,
     /// Show phone notifications as desktop pop-ups.
     pub desktop_notifications: bool,
@@ -157,7 +186,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { cast_quality: CastQuality::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, copy_screenshots: true, copy_received_pictures: true, start_on_login: true, theme: Theme::System, backdrop: Backdrop::Glass, pc_name: PcName::default(), language: Language::System, setup_done: false, primary_device_id: None }
+        Self { cast_quality: CastQuality::default(), cast_audio_gain: CastAudioGain::default(), scroll_mode: ScrollMode::default(), desktop_notifications: true, share_clipboard: true, copy_screenshots: true, copy_received_pictures: true, start_on_login: true, theme: Theme::System, backdrop: Backdrop::Glass, pc_name: PcName::default(), language: Language::System, setup_done: false, primary_device_id: None }
     }
 }
 
@@ -226,6 +255,17 @@ pub fn set(s: Settings) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cast_audio_gain_defaults_to_unity_and_rejects_out_of_range_settings() {
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.cast_audio_gain.multiplier(), 1.0);
+        let saved: Settings = serde_json::from_str(r#"{"cast_audio_gain":200}"#).unwrap();
+        assert_eq!(saved.cast_audio_gain.multiplier(), 2.0);
+        assert_eq!(serde_json::to_value(saved).unwrap()["cast_audio_gain"], 200);
+        assert!(serde_json::from_str::<Settings>(r#"{"cast_audio_gain":201}"#).is_err());
+        assert!(serde_json::from_str::<Settings>(r#"{"cast_audio_gain":99}"#).is_err());
+    }
 
     #[test]
     fn missing_fields_take_defaults_and_unknown_values_fail() {

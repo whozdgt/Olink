@@ -10,6 +10,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::discovery::qr_probe::{CastInput, CastInputMode};
 use gstreamer as gst;
 use gstreamer::glib;
 use gstreamer::prelude::*;
@@ -183,7 +184,7 @@ fn init_once() {
 
 impl Receiver {
     /// Build the pipeline and start negotiation; the offer is sent through `out`.
-    pub fn start(media: Media, out: tokio::sync::mpsc::UnboundedSender<Value>) -> anyhow::Result<Self> {
+    pub fn start(media: Media, out: tokio::sync::mpsc::UnboundedSender<Value>, input: Option<CastInput>) -> anyhow::Result<Self> {
         init_once();
         let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let pipeline = gst::Pipeline::new();
@@ -275,7 +276,7 @@ impl Receiver {
                     return;
                 }
                 let Some(pipeline) = pipeline_weak.upgrade() else { return };
-                if let Err(e) = link_decoder(&pipeline, pad, our_channel.clone(), id, out.clone()) {
+                if let Err(e) = link_decoder(&pipeline, pad, our_channel.clone(), id, out.clone(), input.clone()) {
                     println!("  ! webrtc: can't decode incoming stream: {e:#}");
                 }
             });
@@ -783,10 +784,10 @@ fn nav_is_press(ev: &gst::EventRef) -> Option<bool> {
 /// keys as navigation events (the sink maps window → video coordinates; the
 /// pad probe in `forward_input` turns them into UIBC). Mouse buttons/motion
 /// come from gtksink's widget itself. Blocks until the window exists.
-fn own_window(sink: gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedSender<Value>) {
+fn own_window(sink: gst::Element, video: gstreamer_video::VideoInfo, id: u64, out: tokio::sync::mpsc::UnboundedSender<Value>, input: Option<CastInput>) {
     let (tx, rx) = std::sync::mpsc::channel();
     glib::MainContext::default().invoke(move || {
-        let _ = tx.send(build_window(&sink, id, out));
+        let _ = tx.send(build_window(&sink, &video, id, out, input));
     });
     match rx.recv_timeout(std::time::Duration::from_secs(5)) {
         Ok(Ok(())) => println!("  video window: own GTK window (scroll + keys)"),
@@ -795,21 +796,27 @@ fn own_window(sink: gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedSend
     }
 }
 
+fn initial_cast_size(video: &gstreamer_video::VideoInfo, controls_height: i32) -> (i32, i32) {
+    let par = video.par();
+    let aspect = (f64::from(video.width()) * f64::from(par.numer()))
+        / (f64::from(video.height()) * f64::from(par.denom()));
+    let height = f64::from((968 - controls_height).max(1)).min(440.0 / aspect);
+    ((height * aspect).round().max(1.0) as i32, height.round() as i32 + controls_height)
+}
+
 /// Runs on the GTK thread.
-fn build_window(sink: &gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedSender<Value>) -> anyhow::Result<()> {
-    use gstreamer_video::prelude::*;
+fn build_window(sink: &gst::Element, video: &gstreamer_video::VideoInfo, id: u64, out: tokio::sync::mpsc::UnboundedSender<Value>, input: Option<CastInput>) -> anyhow::Result<()> {
+    use gstreamer_video::prelude::NavigationExt;
     use gstreamer_video::NavigationEvent as N;
     use gtk::prelude::*;
     use gtk::{gdk, glib as gglib};
     // gstreamer-rs and gtk-rs use different glib crate versions: hand the
     // widget across as a raw pointer (same C object).
-    let obj: glib::Object = sink.property("widget");
+    let obj: glib::Object = gst::prelude::ObjectExt::property(sink, "widget");
     let widget: gtk::Widget = unsafe {
         gglib::translate::from_glib_none(<glib::Object as glib::translate::ToGlibPtr<*mut glib::gobject_ffi::GObject>>::to_glib_none(&obj).0 as *mut gtk::ffi::GtkWidget)
     };
-    let nav = sink
-        .clone()
-        .dynamic_cast::<gstreamer_video::Navigation>()
+    let nav = gst::prelude::Cast::dynamic_cast::<gstreamer_video::Navigation>(sink.clone())
         .map_err(|_| anyhow::anyhow!("the video sink is not a GstNavigation"))?;
 
     let win = gtk::Window::new(gtk::WindowType::Toplevel);
@@ -821,7 +828,6 @@ fn build_window(sink: &gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedS
     bar.set_title(Some(&title));
     bar.set_show_close_button(true);
     win.set_titlebar(Some(&bar));
-    win.set_default_size(440, 968);
     let mask = gdk::EventMask::SCROLL_MASK | gdk::EventMask::SMOOTH_SCROLL_MASK
         | gdk::EventMask::KEY_PRESS_MASK | gdk::EventMask::KEY_RELEASE_MASK;
     widget.add_events(mask);
@@ -843,6 +849,10 @@ fn build_window(sink: &gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedS
     }
     content.pack_end(&controls, false, false, 0);
     win.add(&content);
+    controls.show_all();
+    let (_, controls_height) = controls.preferred_height();
+    let (width, height) = initial_cast_size(video, controls_height);
+    win.set_default_size(width, height);
 
     let n = nav.clone();
     widget.connect_scroll_event(move |_, ev| {
@@ -861,17 +871,7 @@ fn build_window(sink: &gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedS
         }
         gglib::Propagation::Stop
     });
-    for press in [true, false] {
-        let n = nav.clone();
-        let handler = move |_: &gtk::Window, ev: &gdk::EventKey| {
-            if let Some(name) = ev.keyval().name() {
-                let ev = if press { N::new_key_press(&name) } else { N::new_key_release(&name) };
-                n.send_event_simple(ev.build());
-            }
-            gglib::Propagation::Stop
-        };
-        if press { win.connect_key_press_event(handler); } else { win.connect_key_release_event(handler); }
-    }
+    connect_keyboard(&win, nav, id, input.clone());
     // Closed on the PC: tell the phone to stop casting (ODMF `bye`; the
     // phone's engine ends the session, which drops this receiver).
     win.connect_delete_event(move |_, _| {
@@ -892,7 +892,165 @@ fn build_window(sink: &gst::Element, id: u64, out: tokio::sync::mpsc::UnboundedS
         // SAFETY: we own this toplevel; destroy() is the documented way to close it.
         unsafe { old.destroy() };
     }
+    if let Some(input) = input {
+        input.open(id);
+    }
     Ok(())
+}
+
+fn connect_keyboard(win: &gtk::Window, nav: gstreamer_video::Navigation, id: u64, input: Option<CastInput>) {
+    use gstreamer_video::{prelude::NavigationExt, NavigationEvent as N};
+    use gtk::{gdk, glib as gglib, prelude::*};
+    use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, sync::{Arc, atomic::{AtomicBool, Ordering}}};
+
+    #[derive(Clone)]
+    enum Route {
+        Ime(CastInputMode),
+        Raw(Option<String>, Option<CastInputMode>),
+    }
+
+    let im = gtk::IMMulticontext::new();
+    let mut remote = input.as_ref().map(|input| input.mode.clone());
+    let focused = Rc::new(Cell::new(false));
+    let active = Rc::new(Cell::new(None::<CastInputMode>));
+    let held = Rc::new(RefCell::new(HashMap::<u16, Route>::new()));
+    let live = Arc::new(AtomicBool::new(true));
+    let sync_ime = {
+        let (im, focused, active, live) = (im.clone(), focused.clone(), active.clone(), live.clone());
+        let remote = remote.clone();
+        move || {
+            let next = remote.as_ref()
+                .filter(|mode| focused.get() && live.load(Ordering::Acquire) && mode.has_changed().is_ok())
+                .map(|mode| *mode.borrow())
+                .filter(|mode| mode.ready);
+            if active.get() != next {
+                if active.replace(None).is_some() {
+                    im.reset();
+                    im.focus_out();
+                }
+                active.set(next);
+                if next.is_some() {
+                    im.focus_in();
+                }
+            }
+        }
+    };
+    let watcher = remote.take().map(|mut mode| {
+        let sync_ime = sync_ime.clone();
+        gglib::MainContext::default().spawn_local(async move {
+            while mode.changed().await.is_ok() {
+                sync_ime();
+            }
+            sync_ime();
+        })
+    });
+    if let Some(input) = input.clone() {
+        let (active, live) = (active.clone(), live.clone());
+        im.connect_commit(move |_, text| {
+            if let Some(mode) = active.get() {
+                input.commit(id, mode, live.clone(), text);
+            }
+        });
+    }
+    win.connect_realize({
+        let im = im.clone();
+        move |win| {
+            im.set_client_window(win.window().as_ref());
+            im.set_cursor_location(&gdk::Rectangle::new(12, 48, 1, 18));
+        }
+    });
+    win.connect_focus_in_event({
+        let (focused, sync_ime) = (focused.clone(), sync_ime.clone());
+        move |_, _| {
+            focused.set(true);
+            sync_ime();
+            gglib::Propagation::Proceed
+        }
+    });
+    let release_keys = {
+        let (held, nav) = (held.clone(), nav.clone());
+        move || {
+            let keys = std::mem::take(&mut *held.borrow_mut());
+            for (_, route) in keys {
+                if let Route::Raw(Some(name), _) = route {
+                    nav.send_event_simple(N::new_key_release(&name).build());
+                }
+            }
+        }
+    };
+    win.connect_focus_out_event({
+        let (sync_ime, release_keys) = (sync_ime.clone(), release_keys.clone());
+        move |_, _| {
+            focused.set(false);
+            sync_ime();
+            release_keys();
+            gglib::Propagation::Proceed
+        }
+    });
+    win.connect_destroy({
+        let (sync_ime, im) = (sync_ime.clone(), im.clone());
+        move |_| {
+            live.store(false, Ordering::Release);
+            sync_ime();
+            im.set_client_window(None);
+            release_keys();
+            if let Some(watcher) = &watcher {
+                watcher.abort();
+            }
+            if let Some(input) = &input {
+                input.close(id);
+            }
+        }
+    });
+    win.connect_key_press_event({
+        let (sync_ime, active, held, im, nav) = (sync_ime.clone(), active.clone(), held.clone(), im.clone(), nav.clone());
+        move |_, ev| {
+            sync_ime();
+            let code = ev.hardware_keycode();
+            let previous = held.borrow().get(&code).cloned();
+            if let Some(route) = previous {
+                match route {
+                    Route::Raw(Some(name), _) => nav.send_event_simple(N::new_key_press(&name).build()),
+                    Route::Ime(mode) if active.get() == Some(mode) => { im.filter_keypress(ev); }
+                    _ => {}
+                }
+            } else {
+                let key = ev.keyval();
+                let offered = active.get().filter(|_| {
+                    key != gdk::keys::constants::Escape || !im.preedit_string().0.is_empty()
+                });
+                let route = match offered {
+                    Some(mode) if im.filter_keypress(ev) => Route::Ime(mode),
+                    _ => {
+                        let name = key.name().map(|name| name.to_string());
+                        if let Some(name) = &name {
+                            nav.send_event_simple(N::new_key_press(name).build());
+                        }
+                        Route::Raw(name, offered)
+                    }
+                };
+                held.borrow_mut().insert(code, route);
+            }
+            gglib::Propagation::Stop
+        }
+    });
+    win.connect_key_release_event(move |_, ev| {
+        sync_ime();
+        let route = held.borrow_mut().remove(&ev.hardware_keycode());
+        match route {
+            Some(Route::Raw(name, offered)) => {
+                if offered.is_some() && offered == active.get() {
+                    im.filter_keypress(ev);
+                }
+                if let Some(name) = name {
+                    nav.send_event_simple(N::new_key_release(&name).build());
+                }
+            }
+            Some(Route::Ime(mode)) if active.get() == Some(mode) => { im.filter_keypress(ev); }
+            _ => {}
+        }
+        gglib::Propagation::Stop
+    });
 }
 
 /// Work around a GStreamer `gtkglsink` + GTK3 Wayland/EGL bug: each `gtkglsink`
@@ -925,7 +1083,7 @@ fn configure_decode_element(element: &gst::Element) {
 }
 
 /// webrtcbin src pad → decodebin → video window / audio output.
-fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel, id: u64, out: tokio::sync::mpsc::UnboundedSender<Value>) -> anyhow::Result<()> {
+fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel, id: u64, out: tokio::sync::mpsc::UnboundedSender<Value>, input: Option<CastInput>) -> anyhow::Result<()> {
     if pad.current_caps().or_else(|| Some(pad.query_caps(None))).is_some_and(|c| c.structure(0).is_some_and(|s| s.get::<&str>("media").ok() == Some("video"))) {
         pad.add_probe(gst::PadProbeType::BUFFER | gst::PadProbeType::BUFFER_LIST, |_, info| {
             let n = match &info.data {
@@ -947,6 +1105,7 @@ fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel
         let Some(pipeline) = pipeline_weak.upgrade() else { return };
         let caps = dpad.current_caps().unwrap_or_else(|| dpad.query_caps(None));
         let name = caps.structure(0).map(|s| s.name().to_string()).unwrap_or_default();
+        let audio_chain;
         let chain = if name.starts_with("video/") {
             // Leaky queue: if the window falls behind, drop old frames rather
             // than build up lag.
@@ -955,7 +1114,14 @@ fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel
             // none. OPLUS_CAST_SINK to override (e.g. waylandsink, autovideosink).
             VIDEO_CHAIN.as_str()
         } else if name.starts_with("audio/") {
-            "queue ! audioconvert ! audioresample ! autoaudiosink"
+            let gain = crate::settings::get().cast_audio_gain.multiplier();
+            audio_chain = if gain > 1.0 {
+                // Amplify in float to preserve headroom, then compress peaks before output.
+                format!("queue ! audioconvert ! audio/x-raw,format=F32LE ! volume volume={gain} ! audiodynamic threshold=0.6 ratio=0.25 ! audioconvert ! audioresample ! autoaudiosink")
+            } else {
+                "queue ! audioconvert ! audioresample ! autoaudiosink".to_string()
+            };
+            audio_chain.as_str()
         } else {
             return;
         };
@@ -965,7 +1131,10 @@ fn link_decoder(pipeline: &gst::Pipeline, pad: &gst::Pad, channel: SharedChannel
                 // or it opens its own window.
                 if *OWN_WINDOW && name.starts_with("video/") {
                     if let Some(sink) = bin.by_name("vsink") {
-                        own_window(sink, id, out.clone());
+                        match gstreamer_video::VideoInfo::from_caps(&caps) {
+                            Ok(video) => own_window(sink, video, id, out.clone(), input.clone()),
+                            Err(e) => println!("  ! video window: invalid decoded video caps: {e}"),
+                        }
                     }
                 }
                 let synced = pipeline.add(&bin).is_ok() && bin.sync_state_with_parent().is_ok();
@@ -1009,6 +1178,20 @@ use std::str::FromStr;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initial_cast_size_preserves_video_aspect_beside_controls() {
+        use gstreamer_video::{VideoFormat, VideoInfo};
+        gst::init().unwrap();
+        for (width, height) in [(1440, 3168), (3168, 1440), (1920, 1080)] {
+            let video = VideoInfo::builder(VideoFormat::I420, width, height).build().unwrap();
+            let controls = 40;
+            let (window_width, window_height) = initial_cast_size(&video, controls);
+            let expected_width = f64::from(window_height - controls) * f64::from(width) / f64::from(height);
+            assert!((f64::from(window_width) - expected_width).abs() <= 1.0);
+            assert!(window_width <= 440 && window_height <= 968);
+        }
+    }
 
     #[test]
     fn long_press_sends_down_immediately_and_delays_up() {
@@ -1093,7 +1276,7 @@ mod tests {
             return;
         }
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let r = Receiver::start(Media::Video, tx).unwrap();
+        let r = Receiver::start(Media::Video, tx, None).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let offer = loop {
             if let Ok(m) = rx.try_recv() {

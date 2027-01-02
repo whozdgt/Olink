@@ -763,11 +763,17 @@ function glideChoices() {
   }
 }
 window.addEventListener("resize", glideChoices);
+$("cast-audio-gain").addEventListener("input", updateAudioGainValue);
+
+function updateAudioGainValue() {
+  $("audio-gain-value").value = `${settingsForm.elements.cast_audio_gain.value}%`;
+}
 
 // The one line under a choice says what the picked option means.
 function renderSettingsHints() {
   const f = settingsForm.elements;
   $("quality-hint").textContent = t(`settings.quality.${f.cast_quality.value || "balanced"}_hint`);
+  updateAudioGainValue();
   $("scroll-hint").textContent = t(`settings.scroll.${f.scroll_mode.value || "swipe"}_hint`);
   // Both need the shared clipboard.
   f.copy_screenshots.disabled = f.copy_received_pictures.disabled = !f.share_clipboard.checked;
@@ -777,6 +783,7 @@ function readSettingsForm() {
   const f = settingsForm.elements;
   return {
     cast_quality: f.cast_quality.value,
+    cast_audio_gain: f.cast_audio_gain.valueAsNumber,
     scroll_mode: f.scroll_mode.value,
     desktop_notifications: f.desktop_notifications.checked,
     share_clipboard: f.share_clipboard.checked,
@@ -794,6 +801,7 @@ function readSettingsForm() {
 function fillSettingsForm(s) {
   const f = settingsForm.elements;
   f.cast_quality.value = s.cast_quality;
+  f.cast_audio_gain.value = s.cast_audio_gain ?? 100;
   f.scroll_mode.value = s.scroll_mode;
   f.desktop_notifications.checked = !!s.desktop_notifications;
   f.share_clipboard.checked = !!s.share_clipboard;
