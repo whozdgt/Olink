@@ -235,7 +235,8 @@
     "device_not_found": "Saved phone not found.",
     "no_paired_device": "No paired phone found. Scan the QR code first.",
     "device_no_ip": "No last IP saved for this phone yet. Open Device connect on the phone once on the same Wi-Fi.",
-    "connect_in_progress": "Already trying to connect to the phone."
+    "connect_in_progress": "Already trying to connect to the phone.",
+    "phone_forgot_pc": "Your phone has forgotten this computer, so it can't connect. Remove the phone in Olink, then pair again by scanning the QR code."
   },
   "welcome": {
     "title": "Welcome to Olink",

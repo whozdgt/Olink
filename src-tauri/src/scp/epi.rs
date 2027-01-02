@@ -103,11 +103,15 @@ pub fn describe(p: &[u8]) -> String {
 //   0x10 REQUEST  (38): type, ver=2, qc[8], tc u64, mac=H(qc‖tc)[8], deviceId[6], kscAlias[6]
 //   0x11 RESPONSE (27): type, ver=2, status=0, qs[8], ts u64, Rs=H(qc‖qs‖ts)[0..8]
 //   0x12 CONFIRM  (11): type, ver=2, status=0, Rc2=H(qs‖tc)[8]
+//   0x14 KSC ERROR (2): type, ver=2. Sent instead of REQUEST when the phone has
+//        no KSC for this PC any more ("ksc not found"; `composeAccessoryAuthKscError`
+//        in the same file). Only pairing again gives it one.
 // H(qc‖qs‖ts)[8..16] becomes the session key.
 
 pub const AUTH_REQUEST: u8 = 0x10;
 pub const AUTH_RESPONSE: u8 = 0x11;
 pub const AUTH_CONFIRM: u8 = 0x12;
+pub const AUTH_KSC_ERROR: u8 = 0x14;
 
 fn hmac8(key: &[u8], parts: &[&[u8]]) -> [u8; 64] {
     use hmac::{Hmac, Mac};

@@ -235,7 +235,8 @@
     "device_not_found": "未找到已保存的手机。",
     "no_paired_device": "没有已配对的手机，请先扫码配对。",
     "device_no_ip": "尚未记录此手机的局域网 IP。请在同一 Wi-Fi 下先从手机连接一次。",
-    "connect_in_progress": "正在尝试连接手机，请稍候。"
+    "connect_in_progress": "正在尝试连接手机，请稍候。",
+    "phone_forgot_pc": "手机已忘记这台电脑，无法连接。请在 Olink 中移除这部手机，然后扫描二维码重新配对。"
   },
   "welcome": {
     "title": "欢迎使用 Olink",
